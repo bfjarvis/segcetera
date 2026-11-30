@@ -19,13 +19,13 @@
 #' @param levels Category order for observed ordinal or interval membership.
 #'   Ordered factors supply their own order. For categorical values, factor
 #'   levels or sorted distinct values are used when this is omitted.
-#' @param measures Optional measure selection overriding [seg_measure()].
+#' @param measures Optional measure selection overriding [seg()].
 #' @param scope Optional `"overall"`, `"pairwise"`, or `"both"`, overriding
-#'   the global scope in [seg_measure()]. `NULL` inherits the global setting.
+#'   the global scope in [seg()]. `NULL` inherits the global setting.
 #' @param output Optional `"indices"`, `"full"`, or `"localenv"`, overriding
 #'   the global return mode. `NULL` inherits the global setting.
 #' @param keep_scores,keep_contributions Optional logical retention settings
-#'   overriding [seg_measure()]. `NULL` inherits the global setting; `FALSE` explicitly
+#'   overriding [seg()]. `NULL` inherits the global setting; `FALSE` explicitly
 #'   disables retention for this variable. Effective settings are recorded in
 #'   `result$analyses[[name]]$settings`.
 #' @param weights Population-weight column or numeric vector when `vars` selects
@@ -33,7 +33,7 @@
 #'   where each row records a location/category combination. Rows at the same
 #'   location share coordinates or geometry. With multiple `vars`, the count
 #'   columns already supply population mass and `weights` must be omitted.
-#'   Defaults to the `population` supplied to [seg_measure()], or its inferred default.
+#'   Defaults to the `population` supplied to [seg()], or its inferred default.
 #' @param na.action Missing-value policy: `"fail"` or `"omit"`. Omission applies
 #'   only to this variable, including its kNN stopping population. Other
 #'   variables and radius bandwidths are unaffected.
@@ -96,8 +96,8 @@
 #'   categories by global population quantiles, keeping ties together.
 #'   These options affect retained environments only, not indices or exposure.
 #'   Continuous variables use `summary` instead.
-#' @return A `seg_variable` specification for `seg_measure(variables = ...)`.
-#' @seealso [seg_measure()]
+#' @return A `seg_variable` specification for `seg(variables = ...)`.
+#' @seealso [seg()]
 #' @examples
 #' seg_categorical(vars = "ethnicity")
 #' seg_ordinal(vars = c("primary", "secondary", "tertiary"))
@@ -202,7 +202,7 @@ seg_continuous <- function(vars,
 }
 
 # Shares representation-specific rules between seg_continuous() and
-# seg_measure(), which can resolve 'auto' only once it has the data.
+# seg(), which can resolve 'auto' only once it has the data.
 .seg_validate_representation <- function(representation, levels, scores, interpolation) {
   if (representation == "intervals" && !is.null(scores))
     stop("'scores' applies only to representation = 'exact'", call. = FALSE)
@@ -214,7 +214,7 @@ seg_continuous <- function(vars,
   }
 }
 
-# Prepares count columns for seg_measure() once so population inference and
+# Prepares count columns for seg() once so population inference and
 # compilation can share the matrix and missing-count policy.
 .seg_counts <- function(spec, data) {
   out <- .seg_select(data, spec$counts)
@@ -233,7 +233,7 @@ seg_continuous <- function(vars,
   out
 }
 
-# Builds a native variable descriptor for seg_measure() from counts or observed
+# Builds a native variable descriptor for seg() from counts or observed
 # values. Weights, measures, and count matrices arrive validated by its preparation
 # stage; surface analyses reuse it with gridded counts and resolved groups.
 .seg_compile <- function(spec, data, population, resolution = NULL,

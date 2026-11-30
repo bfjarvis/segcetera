@@ -28,7 +28,7 @@ test_that("shared sites match explicit aggregation for all variable types", {
                        summary = list(probs = c(.25, .5, .75))))
   for (mode in c("radius", "knn")) for (search in c("brute", "boost", "grid")) {
     for (kernel in c("unweighted", "biweight", "inverse", "exponential")) {
-      run <- function(x, variables, population) seg_measure(x, variables,
+      run <- function(x, variables, population) seg(x, variables,
         coords = c("x", "y"), population = population, neighbors = mode,
         search = search, weighting = kernel,
         bands = if (mode == "radius") c(0, 100, 250) else c(1, 8, 15),
@@ -53,7 +53,7 @@ test_that("site results are invariant to record order and retain exact quantiles
                   v = c(1, 100, 2, 80, 3, 60))
   variables <- list(v = seg_continuous("v",
     summary = list(type = "quantiles", probs = c(.25, .5, .75))))
-  run <- function(x) seg_measure(x, variables, coords = c("x", "y"),
+  run <- function(x) seg(x, variables, coords = c("x", "y"),
     neighbors = "knn", bands = c(1, 3), weighting = "unweighted", output = "full")
   r <- run(d)
   shuffled <- run(d[c(2, 1, 4, 3, 6, 5), ])
@@ -69,7 +69,7 @@ test_that("repeated geometries group by shape rather than representative point",
     c(size, -size), c(size, size), c(-size, size), c(-size, -size))))
   d <- sf::st_sf(a = c(1, 2, 3), b = c(3, 2, 1),
                  geometry = sf::st_sfc(square(1), square(2), square(1)))
-  r <- seg_measure(d, list(g = seg_categorical(c("a", "b"))),
+  r <- seg(d, list(g = seg_categorical(c("a", "b"))),
     polygon_points = "centroid", bands = 0, output = "full")
   expect_equal(r$diagnostics$focal_searches, 2)
   expect_equal(r$site, c(1, 2, 1))
@@ -83,7 +83,7 @@ test_that("default bands use unique support with summed population weights", {
   d$g <- rep(c("A", "B"), 600)
   expected <- seg_default_bands(xy, coords = c("x", "y"), population = rep(2, 600))
   expect_equal(seg_default_bands(d, coords = c("x", "y")), expected)
-  r <- seg_measure(d, list(g = seg_categorical("g")), coords = c("x", "y"))
+  r <- seg(d, list(g = seg_categorical("g")), coords = c("x", "y"))
   expect_equal(r$bands, expected)
   expect_null(r$site)
   expect_null(r$data)
@@ -97,7 +97,7 @@ test_that("cases share sites despite different numbers of colocated records", {
     g = factor(c("B", "A", "B", "B", "A")), v = c(8, 1, 3, 6, 4))
   specs <- list(g = seg_categorical("g"), v = seg_continuous("v"))
   for (mode in c("radius", "knn")) {
-    run <- function(x, ...) seg_measure(x, specs, coords = c("x", "y"),
+    run <- function(x, ...) seg(x, specs, coords = c("x", "y"),
       neighbors = mode, bands = c(1, 2), output = "full", ...)
     result <- run(rbind(first, second), case = "year")
     expect_equal(result$diagnostics$focal_searches, 3)
@@ -118,7 +118,7 @@ test_that("high-cardinality discrete sites use sparse membership correctly", {
     counts[[category]] <- as.numeric(rowsum(as.numeric(d$g == category), site))
   for (type in list(seg_categorical, seg_ordinal)) {
     if (identical(type, seg_ordinal)) d$g <- ordered(d$g)
-    run <- function(x, spec) seg_measure(x, list(g = spec), coords = c("x", "y"),
+    run <- function(x, spec) seg(x, list(g = spec), coords = c("x", "y"),
       bands = c(0, 3), output = "full", keep_contributions = TRUE)
     actual <- run(d, type("g"))
     expected <- run(counts, type(letters[1:6]))
@@ -135,7 +135,7 @@ test_that("repeated polygons conserve counts before surface construction", {
   combined <- sf::st_sf(a = c(7, 3), b = c(5, 6), geometry = boxes)
   variables <- list(g = seg_categorical(c("a", "b")))
   for (surface in c("grid", "pycno")) {
-    run <- function(x) seg_measure(x, variables, bands = c(0, 1),
+    run <- function(x) seg(x, variables, bands = c(0, 1),
       surface = surface, nrow = 2, ncol = 4, output = "full", surface_audit = TRUE)
     result <- run(d)
     expect_equal(result$analyses, run(combined)$analyses)

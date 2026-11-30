@@ -3,7 +3,7 @@
 #' Calculates spatial segregation measures from point coordinates or [sf::sf]
 #' geometries, or a supplied network, using local population environments.
 #'
-#' `seg_measure()` is the primary interface for the package. Local environments
+#' `seg()` is the primary interface for the package. Local environments
 #' and segregation indices are produced by a unified C++ engine. The default
 #' calculation uses normalized biweight local environments with `power = 3`
 #' and radius neighborhoods.
@@ -15,7 +15,7 @@
 #' include a `site` vector mapping their rows to the returned site geometries,
 #' coordinates, and local results.
 #'
-#' By default, `seg_measure()` returns indices over default distance bands. These
+#' By default, `seg()` returns indices over default distance bands. These
 #' default bands are distance quantiles from a reproducible population-weighted
 #' sample of support points; see [seg_default_bands()] for the quantile defaults.
 #' If `output = "indices"`, coordinates, input data, and local environments
@@ -93,18 +93,21 @@
 #'   the search radius when `neighbors = "radius"`.
 #' @param neighbors Neighborhood strategy. "radius" uses distance
 #'   bandwidths. "knn" uses count-based adaptive neighborhoods.
-#' @param search Neighbor-search backend. The default, "auto", selects "grid"
-#'   for regular axis-aligned lattices, "brute" for other Euclidean radius
-#'   searches, and "boost" for other Euclidean kNN searches and all network
-#'   searches. Automatic lattice detection requires at least one observation per
-#'   16 bounding-grid cells on average; explicit `grid_size` also identifies
-#'   known sparse grids. Grid/pycnophylactic surfaces use "grid" automatically.
-#'   "boost" can be faster for narrow radius neighborhoods; choose an explicit
-#'   backend to compare timings for your application. "boost" uses the exact
+#' @param search Neighbor-search backend. The default, "auto", uses brute force
+#'   for Euclidean radius neighborhoods with at most 1,000 unique spatial sites.
+#'   Above 1,000 sites it uses grid offsets for square or hexagonal layouts and
+#'   Boost for other layouts. Euclidean kNN always uses grid offsets for square
+#'   or hexagonal layouts and Boost otherwise. The rule is independent of
+#'   bandwidths and weighting. Small radius inputs skip layout detection.
+#'   Inspect the choice with [seg_choose_backend()]; results retain its explanation in
+#'   `neighbors$selection`. Grid recognition uses the supplied coordinate axes;
+#'   `grid_size` identifies known spacing for sparse grids. Constructed surfaces
+#'   follow the same size/layout rule. Networks always use Boost traversal.
+#'   Explicit backends override this heuristic. "boost" uses the exact
 #'   Boost.Geometry R-tree or Boost.Graph traversal. "brute" computes Euclidean
 #'   distances directly. "grid" reuses distance-ordered offsets on an
 #'   axis-aligned square or rectangular lattice. Missing cells contribute zero;
-#'   repeated observations at a cell remain separate. The backend precomputes
+#'   repeated locations share one spatial site. The backend precomputes
 #'   radius weights across locations; kNN retains population-based selection,
 #'   proportional distance ties, and locally adaptive weighting. Boundaries are
 #'   finite, with offsets outside the input grid skipped. Results are returned
@@ -113,7 +116,7 @@
 #'   the cache would exceed this budget. Sparse grids can favor "boost".
 #'   The reusable-offset approach follows EquiPop (Osth, 2014).
 #' @param grid_size Optional positive cell dimensions for `search = "auto"` or
-#'   `search = "grid"`:
+#'   `"grid"`:
 #'   one value for square spacing, or `c(x_spacing, y_spacing)` for rectangular
 #'   spacing. Raw inputs default to the smallest positive coordinate gap on each
 #'   axis; specify the known spacing for grids with gaps or large coordinate
@@ -253,34 +256,35 @@
 #'   geographic scale of racial residential segregation, 1990-2000.
 #'   *Social Science Research*, **38**, 55-70.
 #'
-#' @seealso [seg_default_bands()], [seg_surface()], [as.data.frame.seg_result()]
+#' @seealso [seg_default_bands()], [seg_choose_backend()], [seg_surface()],
+#'   [as.data.frame.seg_result()]
 #'
 #' @examples
 #' data(seg_data)
 #' xy <- as.matrix(expand.grid(x = seq(0.5, 9.5), y = seq(0.5, 9.5)))
 #' variables <- list(ethnicity = seg_categorical(vars = c("A1", "A2")))
-#' result <- seg_measure(xy, variables, data = seg_data, bands = c(0, 2), output = "full")
+#' result <- seg(xy, variables, data = seg_data, bands = c(0, 2), output = "full")
 #' as.data.frame(result)
 #' head(as.data.frame(result, what = "env"))
 #' result$analyses$ethnicity$env[[1]]
 #'
 #' # Shorthand for one categorical variable stored as category counts:
-#' seg_measure(xy, c("A1", "A2"), data = seg_data, bands = c(0, 2))
+#' seg(xy, c("A1", "A2"), data = seg_data, bands = c(0, 2))
 #' # For microdata, use variables = "race" to select observed memberships.
 #'
 #' geom <- sf::st_polygon(list(rbind(c(0,0), c(10,0), c(10,10),
 #'   c(0,10), c(0,0)))) |> sf::st_make_grid(cellsize = 1)
 #' blocks <- sf::st_sf(seg_data, geometry = geom)
-#' gridded <- seg_measure(blocks, variables, surface = "grid", nrow = 10, ncol = 10,
+#' gridded <- seg(blocks, variables, surface = "grid", nrow = 10, ncol = 10,
 #'                  bands = 2, output = "localenv")
 #' sf::st_as_sf(gridded)
 #'
 #' # Reuse offsets and radius weights on a regular coordinate grid:
-#' seg_measure(xy, variables, data = seg_data, bands = c(0, 2),
+#' seg(xy, variables, data = seg_data, bands = c(0, 2),
 #'             search = "grid", grid_size = 1)
 #'
 #' @export
-seg_measure <- function(
+seg <- function(
   x,
   variables,
   coords = NULL,
@@ -443,7 +447,7 @@ seg_measure <- function(
   surface_info <- prepared_cases[[1L]]$surface_info
   if (is.null(bands)) {
     if (neighbors == "knn") stop("Supply population-count 'bands' for kNN", call. = FALSE)
-    bands <- .seg_distance_bands(checked$coords, population)
+    bands <- .seg_default_bands(checked$coords, population)
   } else if (!is.numeric(bands) || !length(bands) || any(!is.finite(bands)) ||
              any(bands < 0) || (neighbors == "knn" && any(bands <= 0))) {
     stop("Supply finite nonnegative radius bands or positive population-count kNN bands",
@@ -463,6 +467,7 @@ seg_measure <- function(
   }
   if (verbose) message("Calculating ", length(compiled), " variables with shared neighborhood searches")
   grid <- NULL
+  selection <- NULL
   if (search %in% c("auto", "grid")) {
     if (surface != "raw") {
       surface_size <- c(surface_info$grid$cell_width, surface_info$grid$cell_height)
@@ -470,23 +475,10 @@ seg_measure <- function(
         stop("'grid_size' must match the constructed surface's cell dimensions", call. = FALSE)
       grid_size <- surface_size
     }
-    # Unique-axis counts provide a cheap lower bound on bounding-grid cells.
-    # Most arbitrary point sets can bypass lattice validation entirely.
-    candidate_grid <- search == "grid" || !is.null(grid_size) ||
-      as.double(length(unique(checked$coords[, 1]))) *
-        length(unique(checked$coords[, 2])) <= 16 * nrow(checked$coords)
-    if (candidate_grid) {
-      grid <- .seg_grid_layout(checked$coords, grid_size,
-                              strict = search == "grid" || !is.null(grid_size))
-    }
-    if (search == "auto") {
-      # Match the native dense-lookup bound; explicit spacing identifies sparse
-      # lattices whose large bounding rectangle would otherwise favor a tree.
-      if (!is.null(grid) && is.null(grid_size) &&
-          prod(as.double(grid$dimensions)) > 16 * nrow(checked$coords)) grid <- NULL
-      search <- if (!is.null(grid)) "grid" else
-        if (neighbors == "radius") "brute" else "boost"
-    }
+    chosen <- .seg_choose_backend(checked$coords, search, neighbors, grid_size)
+    search <- chosen$search
+    grid <- chosen$grid
+    selection <- chosen$selection
   }
   if (verbose) message("Using ", search, " neighborhood search")
   compiled <- Map(function(config, spec) {
@@ -516,11 +508,11 @@ seg_measure <- function(
           if (relational) prepared_network$summary$units else "distance",
         distance_units = if (relational) prepared_network$summary$units else "coordinate",
         population = if (neighbors == "knn") "variable" else NULL,
-        engine = search, scope = scope)),
+        engine = search, selection = selection, scope = scope)),
     case_info = case_info, network = prepared_network, call = call)
 }
 
-# Prepares one population for seg_measure(). Weights and measure selections
+# Prepares one population for seg(). Weights and measure selections
 # arrive validated; case-specific totals and inferred populations are checked here.
 .seg_prepare_population <- function(checked, variables, population, neighbors, relational) {
   counts <- lapply(variables, function(spec) {
@@ -551,7 +543,7 @@ seg_measure <- function(
        surface_info = list(type = "raw", fallback = list(count = 0L), audit = NULL))
 }
 
-# Packs measurement descriptors into one surface pass for seg_measure(), then
+# Packs measurement descriptors into one surface pass for seg(), then
 # recompiles their statistics with the original reporting groups. Surface
 # construction itself is owned by seg_surface.R.
 .seg_surface_variables <- function(x, checked, variables, compiled, population,

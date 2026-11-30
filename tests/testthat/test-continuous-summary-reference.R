@@ -7,7 +7,7 @@ summary_reference_data <- function() {
 }
 
 run_reference_summary <- function(summary) {
-  seg_measure(
+  seg(
     summary_reference_data(),
     list(income = seg_continuous(
       vars = c("value_10", "value_20", "value_30", "value_40"),
@@ -65,7 +65,7 @@ test_that("interval populations split proportionally across requested rank bins"
   ))
   warning_messages <- character()
   result <- withCallingHandlers(
-    seg_measure(d, specs, coords = c("x", "y"), bands = c(0, 2),
+    seg(d, specs, coords = c("x", "y"), bands = c(0, 2),
       weighting = "unweighted", output = "full"),
     warning = function(w) {
       warning_messages <<- c(warning_messages, conditionMessage(w))
@@ -120,7 +120,7 @@ test_that("interval populations split proportionally across requested rank bins"
 
 test_that("fractional interval allocation handles few and one populated bins", {
   run_shares <- function(d) {
-    seg_measure(d, list(income = seg_continuous(
+    seg(d, list(income = seg_continuous(
       representation = "intervals", vars = c("a", "b", "c", "d"),
       summary = list(type = "shares", probs = c(0.25, 0.5, 0.75))
     )), coords = c("x", "y"), bands = 0, weighting = "unweighted",
@@ -176,7 +176,7 @@ test_that("interval summary grids leave full continuous scalar indices unchanged
       vars = c("low", "middle", "high"),
       summary = list(type = "shares", probs = c(0.2, 0.8)))
   )
-  result <- suppressWarnings(seg_measure(d, variables, coords = c("x", "y"),
+  result <- suppressWarnings(seg(d, variables, coords = c("x", "y"),
     bands = c(0, 2), weighting = "unweighted", output = "full"))
   scalar_names <- c("d", "h", "r", "s")
   expect_equal(result$analyses$quartiles$indices$overall[scalar_names],
@@ -194,7 +194,7 @@ test_that("summary grids do not change continuous scalar indices or search count
     custom = seg_continuous(vars = "income",
       summary = list(type = "shares", probs = c(0.2, 0.8)))
   )
-  result <- seg_measure(d, specs, coords = c("x", "y"), bands = c(0, 2),
+  result <- seg(d, specs, coords = c("x", "y"), bands = c(0, 2),
     weighting = "unweighted", output = "full")
   scalar_names <- c("d", "h", "r", "s")
   reference <- result$analyses$default
@@ -206,11 +206,11 @@ test_that("summary grids do not change continuous scalar indices or search count
   }
   expect_equal(result$diagnostics$focal_searches, nrow(d))
 
-  exposure_only <- seg_measure(d, list(income = specs$median), coords = c("x", "y"),
+  exposure_only <- seg(d, list(income = specs$median), coords = c("x", "y"),
     bands = c(0, 2), weighting = "unweighted", measures = "exposure",
     output = "full")
   expect_equal(as.data.frame(exposure_only, what = "exposure"),
-    as.data.frame(seg_measure(d, list(income = specs$median), coords = c("x", "y"),
+    as.data.frame(seg(d, list(income = specs$median), coords = c("x", "y"),
       bands = c(0, 2), weighting = "unweighted", output = "full"),
       what = "exposure"))
 })
@@ -221,10 +221,10 @@ test_that("individual and count inputs give the same local and grouped summaries
     x = c(rep(0, 4), rep(10, 4)), y = 0,
     income = c(10, 10, 20, 40, 20, 30, 30, 40)
   )
-  individual <- seg_measure(people, list(income = seg_continuous(vars = "income",
+  individual <- seg(people, list(income = seg_continuous(vars = "income",
     summary = list(type = "quantiles", probs = 0.5, mean_rank = TRUE))),
     coords = c("x", "y"), bands = 0, weighting = "unweighted", output = "full")
-  aggregate <- seg_measure(counts, list(income = seg_continuous(
+  aggregate <- seg(counts, list(income = seg_continuous(
     vars = c("value_10", "value_20", "value_30", "value_40"),
     scores = c(10, 20, 30, 40),
     summary = list(type = "quantiles", probs = 0.5, mean_rank = TRUE)
@@ -247,9 +247,9 @@ test_that("radius and kNN summaries agree with the brute search reference", {
       summary = list(type = "quantiles", probs = c(0.25, 0.5, 0.75),
         mean_rank = TRUE))), coords = c("x", "y"), bands = bands,
       neighbors = neighborhood, weighting = "unweighted", output = "full")
-    fast <- do.call(seg_measure, args)
+    fast <- do.call(seg, args)
     args$search <- "brute"
-    reference <- do.call(seg_measure, args)
+    reference <- do.call(seg, args)
     expect_equal(fast$analyses, reference$analyses, tolerance = 1e-12)
     expect_equal(fast$diagnostics$focal_searches, nrow(d))
   }

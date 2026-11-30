@@ -86,15 +86,14 @@ ggplot(auck) +
 
 # Calculate local environments and segregation indices.
 
-`seg_measure()` produces both local environment data for specified bands as well as segregation indices based on those local environments. You can return the environments, the indices, or both. Here we specify `output='full'` to get both the indices and the local environments back. We explicitly select `search='boost'`; automatic search uses brute force for irregular radius inputs. `neighbors='radius'` and `measures='all'` are the defaults.
+`seg()` produces both local environment data for specified bands as well as segregation indices based on those local environments. You can return the environments, the indices, or both. Here we specify `output='full'` to get both the indices and the local environments back. Automatic search uses brute force for these irregular radius inputs. `neighbors='radius'` and `measures='all'` are the defaults.
 
 ```{r first-run}
 variables <- list(ethnicity = seg_categorical(vars = c("Korean", "Non_Korean")))
-auck_poly_spseg <- seg_measure(
+auck_poly_spseg <- seg(
   auck[, c("Korean", "Non_Korean")],
   variables = variables,
   bands = c(1, 2000, 5000),
-  search = "boost",
   neighbors = "radius",
   measures = "all",
   output = "full"
@@ -139,7 +138,7 @@ ggplot(auck_poly_env) +
 The default `surface="raw"` uses the area-unit data directly. For areal data, it is sometimes useful to first redistribute the counts to a grid. The `surface="grid"` option spreads the population in each polygon evenly over square-grid points before the local environments are calculated.
 
 ```{r grid-surface}
-auck_grid_spseg <- seg_measure(
+auck_grid_spseg <- seg(
   auck[, c("Korean", "Non_Korean")],
   variables = variables,
   surface = "grid",
@@ -150,7 +149,7 @@ auck_grid_spseg <- seg_measure(
 )
 ```
 
-The same `seg_measure()` call also produces segregation indices and local environments from the grid-based population surface.
+The same `seg()` call also produces segregation indices and local environments from the grid-based population surface.
 
 ```{r grid-surface-indices}
 (auck_grid_ind <- as.data.frame(auck_grid_spseg, what = "indices"))
@@ -163,7 +162,7 @@ auck_grid_env <- sf::st_as_sf(auck_grid_spseg) |>
 The `surface="pycno"` option also constructs a grid, then applies groupwise pycnophylactic interpolation. Each group is smoothed separately, then rescaled within each area unit after every iteration so the known group totals are preserved.
 
 ```{r pycno-surface}
-auck_pycno_spseg <- seg_measure(
+auck_pycno_spseg <- seg(
   auck[, c("Korean", "Non_Korean")],
   variables = variables,
   surface = "pycno",
@@ -235,14 +234,13 @@ powers <- 3:5
 incr <- seq(0.2, 1, by = 0.1)
 bws <- c(1, 1000, 1500, seq(2000, 20000, by = 1000))
 
-auck_spseg_bw <- seg_measure(
+auck_spseg_bw <- seg(
   auck[, c("Korean", "Non_Korean")],
   variables = variables,
   bands = bws,
   surface = 'raw',
   weighting = 'biweight',
   power = 3,
-  search = "boost",
   neighbors = "radius",
   measures = "all",
   output = "full"
@@ -273,7 +271,7 @@ auck_ind_bw |>
 The default uses biweights. We can also try the unweighted approach:
 
 ```{r bandwidth-curve-unweighted}
-seg_measure(
+seg(
   auck[, c("Korean", "Non_Korean")],
   variables = variables,
   bands = bws,

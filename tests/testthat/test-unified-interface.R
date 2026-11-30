@@ -3,21 +3,21 @@ test_that("categorical column shorthand agrees with explicit specifications", {
     race = c("a", "b", "a", "b"), residents = c(2, 3, 4, 1),
     a = c(2, 0, 4, 0), b = c(0, 3, 0, 1))
   expect_message(
-    micro <- seg_measure(d, "race", coords = c("x", "y"),
+    micro <- seg(d, "race", coords = c("x", "y"),
       population = "residents", bands = c(0, 2), output = "full"),
     "Assuming categorical observed memberships.*observed category memberships"
   )
-  explicit <- seg_measure(d, list(race = seg_categorical(vars = "race")),
+  explicit <- seg(d, list(race = seg_categorical(vars = "race")),
     coords = c("x", "y"), population = "residents", bands = c(0, 2),
     output = "full")
   expect_identical(names(micro$analyses), "race")
   expect_equal(micro$analyses, explicit$analyses)
   expect_message(
-    counts <- seg_measure(d, c("a", "b"), coords = c("x", "y"),
+    counts <- seg(d, c("a", "b"), coords = c("x", "y"),
       bands = c(0, 2), output = "full"),
     "Assuming aggregated categorical data.*category counts"
   )
-  explicit_counts <- seg_measure(d,
+  explicit_counts <- seg(d,
     list(categorical = seg_categorical(vars = c("a", "b"))),
     coords = c("x", "y"), bands = c(0, 2), output = "full")
   expect_identical(names(counts$analyses), "categorical")
@@ -25,21 +25,21 @@ test_that("categorical column shorthand agrees with explicit specifications", {
   expect_equal(micro$analyses$race$indices, counts$analyses$categorical$indices)
 
   points <- sf::st_as_sf(d, coords = c("x", "y"))
-  expect_message(spatial <- seg_measure(points, c("a", "b"),
+  expect_message(spatial <- seg(points, c("a", "b"),
     bands = c(0, 2), output = "full"), "Assuming aggregated")
   expect_equal(spatial$analyses, counts$analyses)
   expect_equal(spatial$geometry, sf::st_geometry(points))
-  expect_message(separate <- seg_measure(as.matrix(d[c("x", "y")]), c("a", "b"),
+  expect_message(separate <- seg(as.matrix(d[c("x", "y")]), c("a", "b"),
     data = d, bands = c(0, 2), output = "full"), "Assuming aggregated")
   expect_equal(separate$analyses, counts$analyses)
   expect_error(expect_message(
-    seg_measure(d, "absent", coords = c("x", "y"), bands = 0),
+    seg(d, "absent", coords = c("x", "y"), bands = 0),
     "Assuming categorical"), "Unknown column")
   for (columns in list(character(), NA_character_, "", c("a", "a"))) {
-    expect_error(seg_measure(d, columns, coords = c("x", "y"), bands = 0),
+    expect_error(seg(d, columns, coords = c("x", "y"), bands = 0),
       "non-empty, non-missing, and unique")
   }
-  expect_message(seg_measure(d, list(race = seg_categorical(vars = "race")),
+  expect_message(seg(d, list(race = seg_categorical(vars = "race")),
     coords = c("x", "y"), bands = 0), NA)
 })
 
@@ -75,10 +75,10 @@ test_that("weighted long-form categories agree with wide neighborhood counts", {
     race = rep(groups, nrow(wide)),
     n = as.vector(t(as.matrix(wide[groups]))))
   for (weighting in c("unweighted", "biweight")) {
-    counts <- seg_measure(wide, list(race = seg_categorical(vars = groups)),
+    counts <- seg(wide, list(race = seg_categorical(vars = groups)),
       coords = c("x", "y"), bands = c(0, 2, 10),
       weighting = weighting, output = "full")
-    members <- seg_measure(long,
+    members <- seg(long,
       list(race = seg_categorical(vars = "race", weights = "n")),
       coords = c("x", "y"), bands = c(0, 2, 10),
       weighting = weighting, output = "full")
@@ -95,10 +95,10 @@ test_that("weighted long-form categories agree with wide neighborhood counts", {
 test_that("the variable interface is required and returns one result class", {
   d <- data.frame(x=1:4,y=0,a=c(1,2,3,4),b=c(4,3,2,1))
   vars <- list(groups=seg_categorical(vars=c("a","b")))
-  expect_error(seg_measure(d,coords=c("x","y"),bands=1), "variables")
-  expect_error(seg_measure(as.matrix(d[c("x","y")]),as.matrix(d[c("a","b")]),bands=1),
+  expect_error(seg(d,coords=c("x","y"),bands=1), "variables")
+  expect_error(seg(as.matrix(d[c("x","y")]),as.matrix(d[c("a","b")]),bands=1),
                "named list|named.*list")
-  result <- seg_measure(d,vars,coords=c("x","y"),bands=1,output="full")
+  result <- seg(d,vars,coords=c("x","y"),bands=1,output="full")
   expect_identical(class(result), "seg_result")
   expect_setequal(names(result$analyses$groups$indices$overall),c("d","h","r","s","p"))
   expect_null(result$indices)
@@ -138,7 +138,7 @@ test_that("interval membership and counts give the same continuous calculation",
       s$summary$type <- summary
       s
     })
-    r <- seg_measure(d,coords=c("x","y"),variables=specs,neighbors=mode,
+    r <- seg(d,coords=c("x","y"),variables=specs,neighbors=mode,
       bands=if(mode=="radius") c(0,2,10) else c(1,5,10),
       weighting="unweighted",output="full")
     for(part in c("indices","env","normalizers","status","knn"))
@@ -156,9 +156,9 @@ test_that("interval membership and counts give the same continuous calculation",
     }
   }
   d$band <- as.character(d$band)
-  expect_error(seg_measure(d,coords=c("x","y"),variables=list(v=variables$members),bands=1),
+  expect_error(seg(d,coords=c("x","y"),variables=list(v=variables$members),bands=1),
                "ordered")
-  explicit <- seg_measure(d,coords=c("x","y"),variables=list(
+  explicit <- seg(d,coords=c("x","y"),variables=list(
     v=seg_continuous(vars="band",weights="w",representation="intervals",levels=columns,
       summary=list(probs=c(.2,.5)))),
     bands=1)
@@ -167,7 +167,7 @@ test_that("interval membership and counts give the same continuous calculation",
 
 test_that("exact defaults and explicit representation agree", {
   d <- data.frame(x=1:4,y=0,v=c(0,0,2,5))
-  r <- seg_measure(d,coords=c("x","y"),variables=list(
+  r <- seg(d,coords=c("x","y"),variables=list(
     default=seg_continuous(vars="v"),
     exact=seg_continuous(vars="v",representation="exact"),
     ordinal=seg_ordinal(vars="v",levels=c(0,2,5))),bands=c(0,2),output="full")
@@ -188,7 +188,7 @@ test_that("continuous representation options reject incompatible interpretations
   expect_error(seg_continuous(vars="v",representation="exact",levels=c("a","b")),"levels")
   expect_error(seg_continuous(vars="v",representation="exact",interpolation="linear"),"interpolation")
   d <- data.frame(x=1:2,y=0,v=ordered(c("a","b")))
-  expect_error(seg_measure(d,coords=c("x","y"),variables=list(v=seg_continuous(vars="v",representation="exact")),
+  expect_error(seg(d,coords=c("x","y"),variables=list(v=seg_continuous(vars="v",representation="exact")),
                      bands=1),"finite numeric")
 })
 
@@ -207,13 +207,13 @@ test_that("all count variable types share grid surfaces and neighborhood discove
   totals <- vapply(vars, function(z) sum(as.matrix(sf::st_drop_geometry(areas)[z$counts])),numeric(1))
   for (surface in c("grid","pycno")) for (neighbors in c("radius","knn")) {
     band <- if(neighbors=="radius") .9 else 3
-    result <- seg_measure(areas,vars,population="residents",bands=band,surface=surface,
+    result <- seg(areas,vars,population="residents",bands=band,surface=surface,
                      neighbors=neighbors,nrow=4,ncol=4,converge=1,
                      surface_audit=TRUE,output="full",scope="overall")
     expect_equal(result$diagnostics$focal_searches,nrow(result$coords))
     expect_named(result$surface_info$variables,names(vars))
     for (name in names(vars)) {
-      alone <- seg_measure(areas,vars[name],population="residents",bands=band,surface=surface,
+      alone <- seg(areas,vars[name],population="residents",bands=band,surface=surface,
                        neighbors=neighbors,nrow=4,ncol=4,converge=1,
                        output="full",scope="overall")
       expect_equal(result$analyses[[name]],alone$analyses[[name]],tolerance=1e-10)

@@ -58,7 +58,7 @@ test_that("automatic bands match the public calculator without advancing RNG", {
                                   population = "residents")
   withr::with_seed(42, {
     before <- .Random.seed
-    result <- seg_measure(points, list(group = seg_categorical("group")),
+    result <- seg(points, list(group = seg_categorical("group")),
                     coords = c("x", "y"), population = "residents",
                     measures = "information", scope = "overall")
     expect_identical(result$bands, expected)

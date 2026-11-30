@@ -45,7 +45,7 @@ kNN diagnostics, or `"interpolation"` for stored neighborhood interpolation
 diagnostics. `"scores"` extracts retained local variation/deviation scores;
 `"contributions"` extracts their additive index contributions. Both identify
 `scope`, `location`, `measure`, and pair members where applicable, and require
-their corresponding `keep_scores` or `keep_contributions` option in [seg_measure()].
+their corresponding `keep_scores` or `keep_contributions` option in [seg()].
 Categorical and ordinal pairwise indices compare original categories;
 continuous pairwise indices compare resolved global groups.
 Probability-defined continuous groups are labeled by population percentile
@@ -110,7 +110,7 @@ Printing returns `x` invisibly. Extraction returns a long data frame
   Network-only results require stored geometry or coordinates for mapping.
 }
 \description{
-[seg_measure()] returns a `seg_result`. Each element of `analyses` contains `indices`, optional
+[seg()] returns a `seg_result`. Each element of `analyses` contains `indices`, optional
 `env`, `definition`, `normalizers`, and a status for each band. Stored
 environments are compact matrices: categorical and ordinal shares, or local
 shares of global groups for continuous variables by default. Continuous

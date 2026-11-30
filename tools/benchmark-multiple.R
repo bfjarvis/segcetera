@@ -12,10 +12,10 @@ variables <- list(ethnicity=seg_categorical(vars="ethnicity"),
                    income=seg_continuous(vars="income"))
 bands <- c(.025,.05,.1) * sqrt(5000/n)
 measure <- function() {
-  joint <- system.time(result <- seg_measure(d, coords=c("x","y"), variables=variables,
+  joint <- system.time(result <- seg(d, coords=c("x","y"), variables=variables,
     bands=bands, scope="overall"))["elapsed"]
   separate <- system.time(invisible(lapply(seq_along(variables), function(i)
-    seg_measure(d, coords=c("x","y"), variables=variables[i], bands=bands,
+    seg(d, coords=c("x","y"), variables=variables[i], bands=bands,
            scope="overall"))))["elapsed"]
   stopifnot(result$diagnostics$focal_searches==n)
   c(joint=unname(joint), separate=unname(separate), speedup=unname(separate/joint))

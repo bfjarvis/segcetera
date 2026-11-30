@@ -56,6 +56,12 @@ install.packages("tidyverse")
 
 ## A first analysis
 
+`seg()` is the main interface. Supporting public functions use the `seg_`
+prefix. A leading dot marks a private implementation helper: for example,
+`.seg_choose_backend()` is the internal counterpart of `seg_choose_backend()`.
+Use the public functions in analysis scripts; `segcetera::seg()` identifies the
+main function explicitly when other attached packages have the same name.
+
 Each row in this small example represents a person, with coordinates, a group,
 an ordered education category, and an income. The coordinates are synthetic
 planar units. For real geographic data, use a suitable projected coordinate system
@@ -82,7 +88,7 @@ variables <- list(
   income = seg_continuous(vars = "income")
 )
 
-result <- seg_measure(
+result <- seg(
   people,
   coords = c("x", "y"),
   variables = variables,
@@ -165,7 +171,7 @@ Use `neighbors = "radius"` for physical distance bands. For adaptive neighborhoo
 use `neighbors = "knn"` and give population thresholds:
 
 ```r
-nearest <- seg_measure(
+nearest <- seg(
   people,
   coords = c("x", "y"),
   variables = variables,
@@ -229,7 +235,7 @@ areas <- tibble(
   income_low = c(30, 10), income_middle = c(15, 20), income_high = c(5, 20)
 )
 
-area_result <- seg_measure(
+area_result <- seg(
   areas,
   coords = c("x", "y"),
   variables = list(
@@ -269,12 +275,18 @@ pycnophylactic smoothing, preserving source-zone category totals through
 rescaling. See the [surface guide](vignettes/segcetera-surface-construction.Rmd) for
 resolution choices and count-conservation audits.
 
-Search defaults to `"auto"`: grid offsets for regular lattices and constructed
-grid surfaces, brute force for other radius searches, and boost for other kNN
-or network searches. The chosen backend is recorded in `result$neighbors$engine`.
-Boost can be faster for narrow radius neighborhoods; explicit `search = "boost"`
-or `search = "brute"` lets you compare timings for your data. Known sparse
-lattices can use explicit `search = "grid"` or specify their `grid_size`.
+Search defaults to `"auto"`. For radius neighborhoods, it uses brute force
+through 1,000 unique sites. Above that threshold, it uses grid offsets for
+square or hexagonal layouts and Boost for other layouts. For kNN, it always
+uses grid offsets for square or hexagonal layouts and Boost otherwise.
+Networks use Boost traversal.
+
+The chosen backend and explanation are stored in `result$neighbors$engine`
+and `result$neighbors$selection`. Inspect the heuristic separately with
+`seg_choose_backend(x, coords = c("x", "y"), neighbors = "radius")`. Explicit
+`search = "brute"`, `"boost"`, or `"grid"` overrides the heuristic. Known sparse
+lattices can specify their `grid_size`; explicit grid search also supports
+rectangular lattices.
 
 ## Shared locations
 
@@ -320,7 +332,7 @@ edges <- tibble(
 network <- seg_network(edges, cost = "minutes", units = "minutes")
 nodes <- people |> mutate(node = as.character(x))
 
-network_result <- seg_measure(
+network_result <- seg(
   nodes,
   variables = variables,
   network = network,
@@ -345,7 +357,7 @@ preparation with `sfnetworks`.
   and kernel weights for regular rectangular grids.
 - [Technical definitions](vignettes/segcetera-measure-definitions.Rmd): variation
   functions, normalizers, local contributions, and methodological sources.
-- Installed help: `?seg_measure`, `?seg_variables`, and `?seg_result`.
+- Installed help: `?seg`, `?seg_variables`, and `?seg_result`.
 - [GitHub Issues](https://github.com/bfjarvis/segcetera/issues): bug reports, feature
   requests, and questions about methods or workflows.
 

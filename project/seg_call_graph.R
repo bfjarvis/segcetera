@@ -1,6 +1,6 @@
 # Developer-only call map. Source from the package checkout in R:
 # source("project/seg_call_graph.R")
-# seg_plot_call_graph()             # seg_measure() and two levels of callees
+# seg_plot_call_graph()             # seg() and two levels of callees
 # seg_plot_call_graph("seg_engine_cpp", direction = "both")
 # seg_plot_call_graph(root = NULL)  # entire map
 #
@@ -14,12 +14,14 @@
 seg_routines <- tibble::tribble(
   ~id, ~file, ~role,
   "seg_pattern", "R/seg_pattern.R", "public",
-  "seg_measure", "R/seg_measure.R", "public",
-  "seg_default_bands", "R/seg_bands.R", "public",
-  ".seg_distance_bands", "R/seg_bands.R", "internal",
+  "seg", "R/seg.R", "public",
+  "seg_choose_backend", "R/seg_choose_backend.R", "public",
+  ".seg_choose_backend", "R/seg_choose_backend.R", "internal",
+  "seg_default_bands", "R/seg_default_bands.R", "public",
+  ".seg_default_bands", "R/seg_default_bands.R", "internal",
   ".seg_geometry", "R/seg_input.R", "internal",
   ".seg_grid_layout", "R/seg_input.R", "internal",
-  ".seg_prepare_population", "R/seg_measure.R", "internal",
+  ".seg_prepare_population", "R/seg.R", "internal",
   ".seg_case_inputs", "R/seg_cases.R", "internal",
   ".seg_site_layout", "R/seg_cases.R", "internal",
   ".seg_align_sites", "R/seg_cases.R", "internal",
@@ -42,7 +44,7 @@ seg_routines <- tibble::tribble(
   ".seg_summary_options", "R/seg_summary.R", "internal",
   ".seg_resolve_summary", "R/seg_summary.R", "internal",
   "seg_surface", "R/seg_surface.R", "public",
-  ".seg_surface_variables", "R/seg_measure.R", "internal",
+  ".seg_surface_variables", "R/seg.R", "internal",
   ".seg_surface", "R/seg_surface.R", "internal",
   ".seg_grid", "R/seg_surface.R", "internal",
   ".seg_grid_template", "R/seg_surface.R", "internal",
@@ -170,30 +172,34 @@ seg_routines <- tibble::tribble(
 seg_calls <- tibble::tribble(
   ~from, ~to, ~kind,
   # R entry points and input preparation
-  "seg_measure", "seg_categorical", "call",
-  "seg_measure", ".seg_validate_retention", "call",
-  "seg_measure", ".seg_network_input", "call",
-  "seg_measure", ".seg_geometry", "call",
-  "seg_measure", ".seg_grid_layout", "call",
-  "seg_measure", ".seg_prepare_population", "call",
-  "seg_measure", ".seg_mass", "call",
-  "seg_measure", ".seg_case_inputs", "call",
-  "seg_measure", ".seg_site_layout", "call",
-  "seg_measure", ".seg_align_sites", "callback",
+  "seg", "seg_categorical", "call",
+  "seg", ".seg_validate_retention", "call",
+  "seg", ".seg_network_input", "call",
+  "seg", ".seg_geometry", "call",
+  "seg", ".seg_choose_backend", "call",
+  "seg_choose_backend", ".seg_geometry", "call",
+  "seg_choose_backend", ".seg_site_layout", "call",
+  "seg_choose_backend", ".seg_choose_backend", "call",
+  ".seg_choose_backend", ".seg_grid_layout", "call",
+  "seg", ".seg_prepare_population", "call",
+  "seg", ".seg_mass", "call",
+  "seg", ".seg_case_inputs", "call",
+  "seg", ".seg_site_layout", "call",
+  "seg", ".seg_align_sites", "callback",
   ".seg_prepare_population", ".seg_counts", "call",
   ".seg_prepare_population", ".seg_compile", "callback",
   ".seg_case_inputs", ".seg_select", "call",
   ".seg_align_sites", ".seg_select", "call",
-  "seg_measure", ".seg_surface_variables", "call",
-  "seg_measure", ".seg_distance_bands", "call",
-  "seg_measure", ".seg_or_default", "call",
-  "seg_measure", "R::.seg_engine_cpp", "call",
-  "seg_measure", ".seg_prepare_result", "call",
+  "seg", ".seg_surface_variables", "call",
+  "seg", ".seg_default_bands", "call",
+  "seg", ".seg_or_default", "call",
+  "seg", "R::.seg_engine_cpp", "call",
+  "seg", ".seg_prepare_result", "call",
   ".seg_prepare_result", ".seg_or_default", "call",
   "seg_default_bands", ".seg_geometry", "call",
   "seg_default_bands", ".seg_mass", "call",
   "seg_default_bands", ".seg_site_layout", "call",
-  "seg_default_bands", ".seg_distance_bands", "call",
+  "seg_default_bands", ".seg_default_bands", "call",
   "seg_network", ".seg_node_ids", "call",
   "seg_network", ".seg_select", "call",
   ".seg_network_input", "seg_network", "call",
@@ -393,7 +399,7 @@ seg_calls <- tibble::tribble(
 )
 
 # Return a bounded neighborhood of the map. Root NULL gives the full tables.
-seg_call_graph <- function(root = "seg_measure", depth = 2L,
+seg_call_graph <- function(root = "seg", depth = 2L,
                              direction = c("callees", "callers", "both")) {
   direction <- match.arg(direction)
   nodes <- seg_routines
@@ -422,7 +428,7 @@ seg_call_graph <- function(root = "seg_measure", depth = 2L,
 }
 
 # Optional interactive view. The tables and filtering only require tibble.
-seg_plot_call_graph <- function(root = "seg_measure", depth = 2L,
+seg_plot_call_graph <- function(root = "seg", depth = 2L,
                                   direction = c("callees", "callers", "both")) {
   if (!requireNamespace("visNetwork", quietly = TRUE))
     stop("Install visNetwork to open the interactive graph.", call. = FALSE)

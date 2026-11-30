@@ -37,7 +37,7 @@ agents <- expand.grid(x = 0:9, y = 0:9)
 agents$group <- ifelse(agents$x + agents$y < 9, "A", "B")
 variables <- list(group = seg_categorical("group"))
 
-result <- seg_measure(
+result <- seg(
   agents,
   variables,
   coords = c("x", "y"),
@@ -78,7 +78,7 @@ The grid backend uses the same neighborhood and index definitions as the
 general-coordinate backends. Here the indices and local environments agree.
 
 ```{r compare-backends}
-reference <- seg_measure(
+reference <- seg(
   agents, variables, coords = c("x", "y"), bands = c(0, 2, 4),
   search = "brute", output = "full"
 )
@@ -101,7 +101,7 @@ Their adaptive kernel weights are calculated for each neighborhood.
 
 ```{r rectangular-knn}
 rectangular <- transform(agents, x = 2 * x, y = 3 * y)
-nearest <- seg_measure(
+nearest <- seg(
   rectangular,
   variables,
   coords = c("x", "y"),

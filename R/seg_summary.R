@@ -50,7 +50,7 @@
        probs_explicit = !is.null(summary$probs))
 }
 
-# Resolves reporting groups for seg_measure() from the regional distribution.
+# Resolves reporting groups for seg() from the regional distribution.
 # Keeps the rank cutoffs, interval allocations, and output labels aligned.
 .seg_resolve_summary <- function(options, labels, totals, scores, intervals,
                                    variable = NULL, source_groups = intervals) {
@@ -201,7 +201,7 @@
   options
 }
 
-# Builds discrete local-environment settings for seg_measure(), keeping reporting
+# Builds discrete local-environment settings for seg(), keeping reporting
 # groups separate from the categories used for indices and exposure.
 .seg_localenv <- function(spec, labels, totals) {
   options <- spec$localenv
@@ -227,7 +227,7 @@
   list(type = 0L, probs = numeric(), map = as.integer(map), definition = definition)
 }
 
-# Shared by seg_measure()'s ordinal and exact continuous reporting paths to group
+# Shared by seg()'s ordinal and exact continuous reporting paths to group
 # ordered values without splitting ties. Takes validated probabilities
 # spanning [0, 1] or breaks padded to cover the observed values.
 .seg_rank_groups <- function(scores, totals, options) {

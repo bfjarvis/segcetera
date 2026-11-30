@@ -457,7 +457,7 @@ $$
 
 Then $\sum_i c_{i,f}=J_f$ and $\sum_i c_{i,D}=D$. Pairwise contributions
 use the pair-conditioned weights, scores, and references above. The numerical
-examples below calculate these contributions explicitly. In `seg_measure()`,
+examples below calculate these contributions explicitly. In `seg()`,
 `keep_scores = TRUE` retains the local scores and
 `keep_contributions = TRUE` retains their additive contributions. The two
 options are independent of environment storage and of each other.
@@ -584,7 +584,7 @@ contributions <- contributions * alpha
 round(contributions, 3)
 colSums(contributions)
 
-result <- seg_measure(
+result <- seg(
   data.frame(x = 1:3, y = 0, counts),
   variables = list(groups = seg_categorical(vars = colnames(counts))),
   coords = c("x", "y"),
@@ -637,7 +637,7 @@ compare_ordered <- function(type) {
   } else {
     seg_continuous(vars = colnames(counts), scores = c(10, 20, 80))
   }
-  computed <- seg_measure(
+  computed <- seg(
     data.frame(x = 1:3, y = 0, counts),
     variables = list(attribute = specification),
     coords = c("x", "y"),
@@ -719,7 +719,7 @@ local_diversity <- apply(p, 1, function(shares) {
   ))
 })
 manual_R <- 1 - sum(alpha * local_diversity) / (1 / 6)
-interval_result <- seg_measure(
+interval_result <- seg(
   data.frame(x = 1:3, y = 0, counts),
   variables = list(
     income = seg_continuous(
@@ -790,7 +790,7 @@ primitives directly, together with their corresponding vector normalizers.
 For example, retaining contributions while returning mainly indices uses:
 
 ```{r retained-contributions}
-retained <- seg_measure(
+retained <- seg(
   x = data.frame(x = 1:3, y = 0, counts),
   coords = c("x", "y"),
   variables = list(groups = seg_categorical(vars = colnames(counts))),

@@ -1,7 +1,7 @@
 #' Default Distance Bands
 #'
 #' Calculates distance quantiles from a reproducible sample of support points.
-#' This is the default bandwidth calculation used by [seg_measure()]. Sampling uses
+#' This is the default bandwidth calculation used by [seg()]. Sampling uses
 #' a fixed local seed and population weights when supplied. The caller's
 #' random-number state is preserved. When all points fit within `n`, every
 #' point is used. Distance quantiles are unweighted, and coincident-point
@@ -21,9 +21,9 @@
 #' @param probs Requested distance quantiles, in [0, 1]. The defaults are
 #'   `c(0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5)`.
 #' @param polygon_points Representative polygon locations: `"point_on_surface"`
-#'   (default) or `"centroid"`. See [seg_measure()].
+#'   (default) or `"centroid"`. See [seg()].
 #' @return A numeric vector of distance bands, in coordinate units.
-#' @seealso [seg_measure()]
+#' @seealso [seg()]
 #' @examples
 #' points <- data.frame(x = 1:10, y = 0, residents = 1:10)
 #' seg_default_bands(points, coords = c("x", "y"), population = "residents")
@@ -44,13 +44,14 @@ seg_default_bands <- function(x, coords = NULL, population = NULL, n = 500,
     totals <- rowsum(weights, layout$positions[[1L]], reorder = FALSE)
     weights <- totals[, 1L]
   }
-  .seg_distance_bands(layout$coords, weights, n, probs)
+  .seg_default_bands(layout$coords, weights, n, probs)
 }
 
-# Shared by seg_measure() and seg_default_bands() so both use the same band rule
+# Private counterpart of seg_default_bands(), also called by seg(), so both
+# use the same band rule
 # without revalidating coordinates and weights. Uses a reproducible sample
 # when needed, then returns quantiles of the positive pairwise distances.
-.seg_distance_bands <- function(
+.seg_default_bands <- function(
   coords, weights, n = 500,
   probs = c(0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5)
 ) {

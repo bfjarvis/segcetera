@@ -14,7 +14,7 @@ test_that("cases share searches while retaining independent distributions", {
   for (search in c("brute", "boost", "grid")) {
     for (mode in c("radius", "knn")) {
       for (kernel in c("unweighted", "biweight", "inverse", "exponential")) {
-        run <- function(x, ...) suppressWarnings(seg_measure(x, variables,
+        run <- function(x, ...) suppressWarnings(seg(x, variables,
           coords = c("x", "y"), search = search, neighbors = mode,
           bands = if (mode == "radius") c(2, 0, 1, 2) else c(1, 4),
           weighting = kernel, population = x$a + x$b + x$c,
@@ -35,7 +35,7 @@ test_that("case tables identify every kind of retained result", {
   d <- rbind(d, transform(d, year = as.Date("2021-01-01"), a = b))
   variables <- list(group = seg_categorical(c("a", "b")),
     income = seg_continuous(c("a", "b"), summary = list(probs = .5)))
-  r <- suppressWarnings(seg_measure(d, variables, coords = c("x", "y"),
+  r <- suppressWarnings(seg(d, variables, coords = c("x", "y"),
     case = "year", bands = c(0, 2), population = d$a + d$b, output = "full",
     keep_scores = TRUE, keep_contributions = TRUE))
   for (what in c("indices", "pairwise", "exposure", "env", "diagnostics",
@@ -48,9 +48,9 @@ test_that("case tables identify every kind of retained result", {
   expect_setequal(unique(spatial$case), unique(d$year))
   expect_equal(nrow(spatial), 2 * 9 * 2 * 2)
   expect_output(print(r), "2 cases")
-  single <- seg_measure(d[1:9, ], variables[1], coords = c("x", "y"), bands = 1)
+  single <- seg(d[1:9, ], variables[1], coords = c("x", "y"), bands = 1)
   expect_false("case" %in% names(as.data.frame(single)))
-  compact <- seg_measure(d, variables[1], coords = c("x", "y"), case = "year", bands = 1)
+  compact <- seg(d, variables[1], coords = c("x", "y"), case = "year", bands = 1)
   expect_null(compact$geometry)
   expect_true(all(vapply(compact$cases, function(z) is.null(z$data), logical(1))))
 })
@@ -61,11 +61,11 @@ test_that("case alignment handles row order, missing support, and repeated point
   variables <- list(g = seg_categorical("g", weights = c(1, 2, 3, 4, 5)))
   for (mode in c("radius", "knn")) {
     bands <- if (mode == "radius") c(0, 1) else c(1, 4)
-    r <- seg_measure(d, variables, coords = c("x", "y"), case = "year",
+    r <- seg(d, variables, coords = c("x", "y"), case = "year",
                       neighbors = mode, bands = bands, output = "full")
     reference <- data.frame(x = c(0, 0, 1), y = 0,
                             g = factor(c("B", "A", "A"), levels = levels(d$g)))
-    expected <- seg_measure(reference,
+    expected <- seg(reference,
       list(g = seg_categorical("g", weights = c(5, 0, 4))),
       coords = c("x", "y"), neighbors = mode, bands = bands, output = "full")
     expect_equal(r$cases[[2]]$analyses, expected$analyses)
@@ -79,7 +79,7 @@ test_that("network cases reuse graph searches", {
   second <- transform(first, year = 2, a = b + 1, b = a + 2)
   variables <- list(g = seg_categorical(c("a", "b")))
   for (mode in c("radius", "knn")) {
-    run <- function(x, ...) seg_measure(x, variables, network = net,
+    run <- function(x, ...) seg(x, variables, network = net,
       node_id = "node", bands = c(1, 2), neighbors = mode, output = "full", ...)
     r <- run(rbind(first, second), case = "year")
     expect_equal(r$diagnostics$focal_searches, 3)
@@ -97,7 +97,7 @@ test_that("grid and pycno cases preserve their prepared populations", {
   second <- second[2:1, ]
   variables <- list(g = seg_categorical(c("a", "b")))
   for (surface in c("grid", "pycno")) {
-    run <- function(x, ...) seg_measure(x, variables, bands = c(0, 2),
+    run <- function(x, ...) seg(x, variables, bands = c(0, 2),
       surface = surface, nrow = 4, ncol = 4, output = "full", ...)
     r <- run(rbind(first, second), case = "year")
     expect_equal(r$cases[[1]]$analyses, run(first)$analyses)
@@ -114,12 +114,12 @@ test_that("grid and pycno cases preserve their prepared populations", {
 test_that("case output handles empty pairwise tables and variable overrides", {
   d <- data.frame(x = c(0, 1, 0, 1), y = 0, year = c(1, 1, 2, 2),
                   g = c("A", "A", "B", "B"), v = c(1, 2, 2, 3))
-  r <- seg_measure(d, list(g = seg_categorical("g")),
+  r <- seg(d, list(g = seg_categorical("g")),
     coords = c("x", "y"), case = "year", bands = 1)
   empty <- as.data.frame(r, what = "pairwise")
   expect_equal(nrow(empty), 0)
   expect_true("case" %in% names(empty))
-  r <- seg_measure(d, list(g = seg_categorical("g", output = "localenv"),
+  r <- seg(d, list(g = seg_categorical("g", output = "localenv"),
     v = seg_continuous("v", output = "indices")), coords = c("x", "y"),
     case = "year", bands = 1)
   expect_equal(unique(as.data.frame(r)$variable), "v")
@@ -131,7 +131,7 @@ test_that("case selectors validate IDs and share default bands", {
   d <- data.frame(x = rep(0:3, 2), y = 0, year = rep(c(1, 2), each = 4),
                   g = rep(c("A", "B"), 4))
   variables <- list(g = seg_categorical("g"))
-  run <- function(...) seg_measure(d, variables, coords = c("x", "y"), ...)
+  run <- function(...) seg(d, variables, coords = c("x", "y"), ...)
   expect_error(run(case = c("year", "g")), "one 'case'")
   expect_error(run(case = "unknown"), "Unknown column")
   d$year[1] <- NA
@@ -140,7 +140,7 @@ test_that("case selectors validate IDs and share default bands", {
   r <- run(case = "year")
   expect_equal(r$bands, seg_default_bands(cbind(x = 0:3, y = 0), population = rep(2, 4)))
   expect_equal(r$cases[[1]]$bands, r$cases[[2]]$bands)
-  one <- seg_measure(d[1:4, ], variables, coords = c("x", "y"),
+  one <- seg(d[1:4, ], variables, coords = c("x", "y"),
                      case = "year", bands = 1)
   expect_equal(length(one$cases), 1)
   expect_equal(unique(as.data.frame(one)$case), 1)
@@ -156,7 +156,7 @@ test_that("absent polygon rows are zero-filled before surface construction", {
   padded$year <- 2
   padded$a[2] <- padded$b[2] <- 0
   for (surface in c("grid", "pycno")) for (mode in c("radius", "knn")) {
-    run <- function(x, ...) seg_measure(x, list(g = seg_categorical(c("a", "b"))),
+    run <- function(x, ...) seg(x, list(g = seg_categorical(c("a", "b"))),
       bands = c(1, 2), neighbors = mode, surface = surface,
       nrow = 4, ncol = 4, output = "full", ...)
     r <- run(rbind(first, second), case = "year")

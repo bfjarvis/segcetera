@@ -1,5 +1,15 @@
 # segcetera (development version)
 
+- Renamed the main entry point to `seg()`. Backend selection is exposed through
+  `seg_choose_backend()`, with `.seg_choose_backend()` as its private counterpart.
+  The private default-band calculation is now `.seg_default_bands()`, matching
+  `seg_default_bands()`. Leading dots identify internal helpers.
+- Simplified `search = "auto"`: radius neighborhoods use brute force through
+  1,000 unique sites, then grid offsets for square/hexagonal layouts and Boost
+  otherwise. kNN uses grid offsets for square/hexagonal layouts and Boost at
+  other locations regardless of size. Public `seg_choose_backend()` exposes the same
+  heuristic; explicit backends remain available. Removed timing-table matching
+  and the `optimal` option.
 - Repeated locations now share one spatial site, neighbor search, and local
   environment. Population-kNN includes a proportional fraction of the whole
   focal site's distribution; exact continuous values are preserved. Retained
@@ -13,10 +23,6 @@
   identify the case. Omitted `case` preserves the ordinary result structure.
 - Default distance bands now use quantiles 0.01, 0.025, 0.05, 0.1, 0.15, 0.2,
   0.25, 0.3, 0.4, and 0.5 of sampled positive pairwise distances.
-- Default `search = "auto"` uses grid offsets for regular lattices, brute force
-  for other Euclidean radius neighborhoods, and boost for other kNN and network
-  neighborhoods. Explicit backends remain available, including boost for narrow
-  radius searches. Results report the selected backend in `neighbors$engine`.
 - Added `search = "grid"` for square and rectangular lattices, with optional
   `grid_size` for explicit spacing. Reuses offset ordering and radius weights
   across focal locations, supports population-based kNN and repeated locations,

@@ -1,15 +1,11 @@
 # Resolve optional values without evaluating the fallback unless needed.
 .seg_or_default <- function(x, default) if (is.null(x)) default else x
 
-# Validates one rectangular lattice for seg_measure() and supplies integer cell
-# addresses to the native offset backend. Missing cells retain zero population.
-# Non-strict calls return NULL for other layouts during automatic selection.
+# Supplies validated cell addresses for seg() and seg_choose_backend() through
+# .seg_choose_backend(). Missing cells retain zero population in the offset backend.
+# Coordinates and optional spacing arrive checked. Non-strict calls return NULL
+# for other layouts during automatic selection.
 .seg_grid_layout <- function(coords, size = NULL, strict = TRUE) {
-  if (!is.null(size) && (!is.numeric(size) || !length(size) ||
-      length(size) > 2L || any(!is.finite(size) | size <= 0))) {
-    stop("'grid_size' must contain one or two positive finite cell dimensions",
-         call. = FALSE)
-  }
   if (is.null(size)) {
     size <- vapply(seq_len(2), function(j) {
       values <- sort(unique(coords[, j]))
@@ -46,7 +42,7 @@
        dimensions = as.integer(apply(indices, 2, max) + 1), origin = origin)
 }
 
-# Shared by seg_measure() and seg_default_bands() to align attributes with one
+# Shared by seg() and seg_default_bands() to align attributes with one
 # coordinate pair per observation. Also handles optional network coordinates.
 .seg_geometry <- function(x, data, coords, polygon_points = "point_on_surface") {
   if (inherits(x, "sf")) {
@@ -83,7 +79,7 @@
   list(coords = xy, data = source, geometry = geometry, crs = crs)
 }
 
-# Shared by seg_measure(), seg_default_bands(), and seg_network() to resolve
+# Shared by seg(), seg_default_bands(), and seg_network() to resolve
 # column names or positions consistently while preserving table dimensions.
 .seg_select <- function(data, columns) {
   if (is.character(columns)) {
@@ -101,7 +97,7 @@
 }
 
 # Resolves row-aligned weights from a vector, a column, or a trusted default.
-# Used by seg_measure() for population mass and by seg_default_bands() for sampling.
+# Used by seg() for population mass and by seg_default_bands() for sampling.
 .seg_mass <- function(value, data, n, default = rep(1, n)) {
   if (is.null(value)) return(default)
   if (is.character(value) && length(value) == 1L)
@@ -114,7 +110,7 @@
   as.numeric(value)
 }
 
-# Keeps retention checks consistent between seg_measure() and the three variable
+# Keeps retention checks consistent between seg() and the three variable
 # constructors. Only a per-variable setting can use NULL to inherit.
 .seg_validate_retention <- function(keep_scores, keep_contributions,
                                       allow_null = FALSE) {

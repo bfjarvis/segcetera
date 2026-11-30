@@ -21,7 +21,7 @@ IDs must be nonmissing character, factor, or finite numeric values.}
 
 \item{cost}{Optional single column name or position containing finite,
 nonnegative traversal costs. Omit for shortest-path hop counts. These
-costs are distinct from the distance kernels used in [seg_measure()].}
+costs are distinct from the distance kernels used in [seg()].}
 
 \item{directed}{Logical. If `FALSE`, each edge can be traversed both ways.
 Otherwise traversal follows `from` to `to`, outward from the focal node.}
@@ -36,7 +36,7 @@ A `seg_network` specification. Self-loops and parallel edges are
 \description{
 Defines shortest-path proximity from a supplied edge list. Population
 allocation, geographic adjacency, snapping, and road-network preparation
-take place outside segcetera. Use [seg_measure()] with `network` and `node_id` to
+take place outside segcetera. Use [seg()] with `network` and `node_id` to
 attach observations to the graph. Multiple observations may share a node;
 nodes appearing only in the edge list connect observations without adding
 population. Observation nodes absent from the edge list are isolated.
@@ -45,6 +45,6 @@ population. Observation nodes absent from the edge list are isolated.
 edges <- data.frame(from=c("a","b"), to=c("b","c"), minutes=c(2,3))
 network <- seg_network(edges, cost="minutes", units="minutes")
 nodes <- data.frame(node=c("a","b","c"), group=c("A","B","B"))
-seg_measure(nodes, list(group=seg_categorical(vars="group")), network=network,
+seg(nodes, list(group=seg_categorical(vars="group")), network=network,
       node_id="node", bands=3, weighting="unweighted")
 }

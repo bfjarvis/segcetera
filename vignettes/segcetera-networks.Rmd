@@ -13,7 +13,7 @@ library(segcetera)
 library(dplyr)
 ```
 
-`seg_measure()` uses Euclidean distance unless a `network` is supplied. In network
+`seg()` uses Euclidean distance unless a `network` is supplied. In network
 mode it measures proximity using shortest paths through a supplied edge list.
 Constructing geographic adjacency, preparing road topology, snapping locations,
 and allocating population are the user's responsibility. Geometry, if supplied,
@@ -36,7 +36,7 @@ variables <- list(
   income=seg_continuous(representation = "intervals", vars=c("low","high"))
 )
 network <- seg_network(edges)
-result <- seg_measure(nodes, variables, network=network, node_id="node",
+result <- seg(nodes, variables, network=network, node_id="node",
                 bands=c(1,2), weighting="unweighted", output="full")
 as.data.frame(result)
 head(as.data.frame(result, what="env"))
@@ -59,7 +59,7 @@ outward environments are also reachable in reverse. On a directed network,
 rank summaries describe outward reachable neighbors and need not be symmetric.
 
 ```{r network-income-summary}
-network_income <- seg_measure(
+network_income <- seg(
   nodes,
   variables = list(income = seg_continuous(
     vars = c("low", "high"),
@@ -117,7 +117,7 @@ selects boost. Explicit `search="boost"` is also supported.
 ## Variable-specific population KNN
 
 ```{r network-knn}
-adaptive <- seg_measure(nodes, variables, network=network, node_id="node",
+adaptive <- seg(nodes, variables, network=network, node_id="node",
                   neighbors="knn", bands=c(10,20), weighting="unweighted")
 adaptive$analyses$ethnicity$knn
 adaptive$analyses$income$knn
@@ -161,7 +161,7 @@ edge_features$cost <- as.numeric(sf::st_length(edge_features))
 edge_table <- sf::st_drop_geometry(edge_features)
 
 prepared <- seg_network(edge_table, cost="cost", units="metres")
-road_result <- seg_measure(observations,
+road_result <- seg(observations,
   list(groups=seg_categorical(vars=c("A","B"))),
   network=prepared, node_id="node", bands=c(1,3),
   weighting="unweighted", output="full"

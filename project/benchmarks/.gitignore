@@ -1,0 +1,6 @@
+/.quarto/
+/inventory.csv
+/runs/
+/*.rmarkdown
+/*.knit.md
+/*_files/

@@ -1,4 +1,4 @@
-# Splits seg_measure() input into measurement cases, keeping row-aligned weights
+# Splits seg() input into measurement cases, keeping row-aligned weights
 # with their observations. Labels retain their input type and first-seen order.
 .seg_case_inputs <- function(checked, case, variables, population, graph = NULL) {
   if (length(case) != 1L) stop("Select one 'case' column", call. = FALSE)
@@ -28,7 +28,7 @@
   list(ids = labels, column = names(selected)[1L], inputs = inputs)
 }
 
-# Identifies shared sites for seg_measure() and seg_default_bands(), including
+# Identifies shared sites for seg() and seg_default_bands(), including
 # repeated cases. Exact keys group records at the same geometry or coordinates.
 .seg_site_layout <- function(inputs) {
   sizes <- vapply(inputs, function(z) nrow(z$checked$data), integer(1))
@@ -76,7 +76,7 @@
        crs = checks[[1L]]$crs)
 }
 
-# Aggregates compiled populations onto shared sites for seg_measure(). Regional
+# Aggregates compiled populations onto shared sites for seg(). Regional
 # references stay unchanged; exact observed values use compact site membership.
 # Retained input rows map back to their sites without expanding environments.
 .seg_align_sites <- function(prepared, positions, layout) {

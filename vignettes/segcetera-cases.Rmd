@@ -31,7 +31,7 @@ later <- transform(city, year = 2030L, A = ifelse(x < 5, 7, 3))
 later$B <- 10 - later$A
 observations <- rbind(city, later)
 
-result <- seg_measure(
+result <- seg(
   observations,
   list(race = seg_categorical(c("A", "B"))),
   coords = c("x", "y"),
@@ -69,7 +69,7 @@ meaning across all cases.
 
 ```{r compare}
 separate <- lapply(split(observations, observations$year), function(d) {
-  seg_measure(d, list(race = seg_categorical(c("A", "B"))),
+  seg(d, list(race = seg_categorical(c("A", "B"))),
               coords = c("x", "y"), bands = c(0, 2, 4), output = "full")
 })
 all(vapply(seq_along(separate), function(i) {
@@ -85,7 +85,7 @@ enough candidates for every case; population selection, fractional boundary
 shells, and adaptive weighting then use each case's own population.
 
 ```{r population-neighborhoods}
-nearest <- seg_measure(
+nearest <- seg(
   observations, list(race = seg_categorical(c("A", "B"))),
   coords = c("x", "y"), case = "year", neighbors = "knn",
   bands = c(25, 100), output = "indices"

@@ -39,7 +39,7 @@ I use `seg_pattern()` to generate one city with 1,500 people in a square. Each p
 set.seed(2026)
 side <- 1000
 city <- seg_pattern(
-  N = 1500L,
+  N = 10000L,
   side = side,
   cycles = 1,
   center.locations = 2,
@@ -48,7 +48,7 @@ city <- seg_pattern(
   group = c(B = 1, A = 1),
   noise.agents = 0.1,
   noise.location = 2,
-  grid = 'hex'
+  grid = 'runif'
 ) |>
   rename(resources = resource)
 ```
@@ -66,25 +66,22 @@ city |>
 
 ## Individual-level data
 
-The main workhorse of the `segcetera` package is `seg_measure`. This is the function that prepares the data for and then calls the compiled computational engine.
-We can pass the microdata directly to `seg_measure()`. A column name supplied as the `variables` argument is shorthand for a categorical variable. While `sf` objects can be used to implicitly define the geometry, and hence the relative positions of groups in space, the user can also explicitly identify coordinate columns when working with plain data frames, in this case by specifying `coords=c("x","y")`.
+The main workhorse of the `segcetera` package is `seg`. This is the function that prepares the data for and then calls the compiled computational engine.
 
-The user can, and should, specify multiple bandwidths when performing segregation and local environment calculations using the `seg_measure` function.
+We can pass microdata directly to `seg()`. A column name supplied as the `variables` argument is shorthand for a categorical variable. While `sf` objects can be used to implicitly define the geometry, and hence the relative positions of groups in space, the user can also explicitly identify coordinate columns when working with plain data frames, in this case by specifying `coords=c("x","y")`.
 
-
-Passing
-all the bandwidths in one call lets the engine reuse its neighbor search.
+The user can, and should, specify multiple bandwidths when performing segregation and local environment calculations using the `seg` function. Passing all the bandwidths in one call lets the engine reuse its neighbor search. However, if users want to forego spatial segregation measurement and instead based index calculations on given shapes (e.g., census tracts and their group counts), they can specify `bands=0`. 
 
 ```{r micro-indices}
-bands <- c(10, 50, seq(100, 1000, by = 50))
+bands <- c(50, seq(100, 1000, by = 50))
 system.time(
-  result <- seg_measure(
+  result <- seg(
     city,
     variables = "group",
     coords = c("x", "y"),
     bands = bands,
-    neighbors = "radius",
     search = "boost",
+    neighbors = "radius",
     measures = "all",
     weighting = "unweighted",
     scope = "both",
@@ -93,8 +90,7 @@ system.time(
 )
 ```
 
-The returned `seg_result` contains several kinds of output. I use
-`as.data.frame()` to extract the overall indices. We can view a slice of the dataframe as follows:
+The returned `seg_result` contains several kinds of output. `as.data.frame()` methods can be used to extract the overall indices. We can view a slice of the dataframe as follows:
 
 ```{r segstats-result}
 result |>
@@ -102,12 +98,12 @@ result |>
   slice(1:10)
 ```
 
-And we can also plot the segregation curves based on the extracted dataframe.
+And we can also plot the segregation curves over the distance bandwidths based on the extracted dataframe.
 
 ```{r single-pattern-curves, fig.height=6}
 result |>
   as.data.frame(what = "indices") |>
-  filter(band > 50) |>
+  filter(band >= 50) |>
   ggplot(aes(band, value, color = measure)) +
   geom_line() +
   labs(x = "Bandwidth", y = "Segregation index") +
@@ -119,8 +115,7 @@ result |>
   )
 ```
 
-Because I requested `output = "full"`, I can use `st_as_sf()` to recover
-the local environments.
+By requesting `output = "full"`, local environment calculations are stored. These can be accessed using  `st_as_sf()`:
 
 ```{r local-environments}
 localenvs <- st_as_sf(result, bands = c(50, 200, 400, 800))
@@ -243,7 +238,7 @@ point, which by default is a point on the surface. With distinct points,
 indices.
 
 ```{r aggregate-nonspatial}
-result_polygons <- seg_measure(
+result_polygons <- seg(
   voronoi_groups,
   variables = group_cols,
   neighbors = "radius",
@@ -263,7 +258,7 @@ which then smooths each group's counts while preserving effective zone totals.
 I request polygon geometry for the output so I can map the grid cells.
 
 ```{r aggregate-grid}
-result_grid <- seg_measure(
+result_grid <- seg(
   voronoi_groups,
   variables = group_cols,
   neighbors = "radius",
@@ -277,7 +272,7 @@ result_grid <- seg_measure(
   surface_geometry = "polygons"
 )
 
-result_pycno <- seg_measure(
+result_pycno <- seg(
   voronoi_groups,
   variables = group_cols,
   neighbors = "radius",
@@ -310,7 +305,8 @@ bind_rows(
     high = "red",
     midpoint = 0.5
   ) +
-  facet_wrap(vars(raster), ncol = 3)
+  facet_wrap(vars(raster), ncol = 3) +
+  theme_void()
 ```
 
 ### Comparing the approaches
@@ -354,7 +350,7 @@ micro_variables <- list(
     summary = list(type = "shares", probs = c(0.25, 0.5, 0.75))
   )
 )
-result_micro <- seg_measure(
+result_micro <- seg(
   city,
   variables = micro_variables,
   coords = c("x", "y"),
@@ -428,7 +424,7 @@ count_variables <- list(
     summary = list(type = "shares", probs = c(0.25, 0.5, 0.75))
   )
 )
-result_counts <- seg_measure(
+result_counts <- seg(
   voronoi_counts,
   variables = count_variables,
   bands = bands,
@@ -495,7 +491,7 @@ names(patterns) <- paste0(
 )
 ```
 
-Each call to `seg_measure()` handles all three variables. I distribute the
+Each call to `seg()` handles all three variables. I distribute the
 cities across two PSOCK workers, asking for the overall indices only. The
 workers use the same variable specifications and bandwidths so the resulting
 curves are comparable.
@@ -513,7 +509,7 @@ result_patterns <- tryCatch(
       cluster,
       patterns,
       function(x, variables, bands) {
-        segcetera::seg_measure(
+        segcetera::seg(
           x,
           variables = variables,
           coords = c("x", "y"),

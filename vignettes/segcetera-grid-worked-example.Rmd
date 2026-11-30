@@ -168,7 +168,7 @@ calculate_indices <- function(local_env, label) {
 # No Spatial Weighting
 
 Without spatial weighting, each local environment is just the observed
-composition of the focal cell. This is the same calculation that `seg_measure()`
+composition of the focal cell. This is the same calculation that `seg()`
 performs when `bands = 0`.
 
 ```{r no-spatial-local-env}
@@ -266,9 +266,9 @@ weighted_calc$units |>
   select(id, t_i, A, B, p_A, p_B, E_i, H_contrib, D_contrib)
 ```
 
-# Compare with seg_measure()
+# Compare with seg()
 
-The hand calculations above should match `seg_measure()` exactly. The calls below
+The hand calculations above should match `seg()` exactly. The calls below
 calculate only the information theory and dissimilarity indices, using
 overall scope to keep the output focused.
 
@@ -287,7 +287,7 @@ seg_to_table <- function(result, scenario) {
     )
 }
 
-seg_raw <- seg_measure(
+seg_raw <- seg(
   coords,
   variables = list(groups = seg_categorical(vars = c("A", "B"))),
   data = counts,
@@ -297,7 +297,7 @@ seg_raw <- seg_measure(
   scope = "overall"
 )
 
-seg_unweighted <- seg_measure(
+seg_unweighted <- seg(
   coords,
   variables = list(groups = seg_categorical(vars = c("A", "B"))),
   data = counts,
@@ -308,7 +308,7 @@ seg_unweighted <- seg_measure(
   output = "full"
 )
 
-seg_weighted <- seg_measure(
+seg_weighted <- seg(
   coords,
   variables = list(groups = seg_categorical(vars = c("A", "B"))),
   data = counts,
@@ -335,7 +335,7 @@ seg_indices <- bind_rows(
 ```
 
 The next two figures compare the local environments produced by the manual
-`dplyr` calculations with the local environments returned by `seg_measure()`. The
+`dplyr` calculations with the local environments returned by `seg()`. The
 labels report local population shares.
 
 ```{r local-env-plot-helper}

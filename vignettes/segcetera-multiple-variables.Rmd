@@ -13,7 +13,7 @@ library(segcetera)
 library(dplyr)
 ```
 
-`seg_measure()` can measure several attributes in one call. It discovers neighbors
+`seg()` can measure several attributes in one call. It discovers neighbors
 once per focal location for all requested variables and bands; adaptive kNN
 discovery can internally expand its candidate query. It remains single-threaded.
 The caller can parallelize independent cities or simulation runs.
@@ -42,7 +42,7 @@ variables <- list(
   income = seg_continuous(vars="income"),
   age = seg_continuous(vars="age")
 )
-result <- seg_measure(people, coords=c("x", "y"), variables=variables,
+result <- seg(people, coords=c("x", "y"), variables=variables,
                 measures="all", bands=c(2, 4), scope="overall")
 as.data.frame(result)
 ```
@@ -63,7 +63,7 @@ constructors; interval input uses the same continuous constructor as exact input
 ```{r aggregates}
 blocks <- data.frame(x=1:4, y=0,
                      low=c(8, 4, 2, 1), middle=c(1, 3, 5, 2), high=c(1, 3, 3, 7))
-aggregate_result <- seg_measure(
+aggregate_result <- seg(
   blocks, coords=c("x", "y"),
   variables=list(
     education=seg_ordinal(vars=c("low", "middle", "high")),
@@ -110,7 +110,7 @@ inherits the corresponding global setting. An explicit `FALSE` overrides a
 global retention setting of `TRUE`.
 
 ```{r variable-output}
-mixed_output <- seg_measure(
+mixed_output <- seg(
   blocks, coords = c("x", "y"), bands = c(2, 4),
   variables = list(
     groups = seg_categorical(vars = c("low", "middle", "high"),
@@ -153,7 +153,7 @@ cross-tabulation for these separate analyses; they cannot identify joint
 ethnicity-by-income outcomes.
 
 ```{r knn}
-seg_measure(people, coords=c("x", "y"), variables=variables,
+seg(people, coords=c("x", "y"), variables=variables,
       neighbors="knn", bands=c(3, 6), measures="information")
 ```
 
@@ -246,7 +246,7 @@ income_units <- data.frame(
 )
 income_columns <- paste0("income_", c(10, 20, 30, 40))
 
-share_result <- seg_measure(
+share_result <- seg(
   income_units,
   coords = c("x", "y"),
   variables = list(income = seg_continuous(
@@ -282,7 +282,7 @@ adds a distinct mean of the full local rank distribution, not a mean of the
 reported quantiles.
 
 ```{r rank-summaries}
-rank_result <- seg_measure(
+rank_result <- seg(
   income_units,
   coords = c("x", "y"),
   variables = list(income = seg_continuous(
@@ -363,7 +363,7 @@ Ordinal summaries retain their existing `localenv` control. For example,
 request local rank quantiles for exact income and education together:
 
 ```{r compact-environments}
-environments <- seg_measure(people, coords=c("x", "y"), bands=3, output="full",
+environments <- seg(people, coords=c("x", "y"), bands=3, output="full",
   variables=list(
     income=seg_continuous(vars="income",
       summary=list(type="quantiles", probs=c(.25, .5, .75), mean_rank=TRUE)),
@@ -410,7 +410,7 @@ supply a resident-level distribution to interpolate.
 polygons <- sf::st_make_grid(sf::st_as_sfc(sf::st_bbox(
   c(xmin=0,ymin=0,xmax=2,ymax=2))), n=c(2,2))
 areas <- sf::st_sf(blocks, geometry=polygons)
-gridded <- seg_measure(areas,
+gridded <- seg(areas,
   variables=list(education=seg_ordinal(vars=c("low","middle","high")),
                  income=seg_continuous(representation = "intervals", vars=c("low","middle","high"))),
   surface="grid", nrow=4, ncol=4, bands=1, output="full")

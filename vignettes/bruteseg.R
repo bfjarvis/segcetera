@@ -33,7 +33,7 @@ bands <- c(10, 50, seq(100, 1000, by = 100))
 system.time(shares <- local_shares(city, bands = bands))
 
 system.time(
-  result <- seg_measure(
+  result <- seg(
     city,
     variables = "group",
     coords = c("x", "y"),
