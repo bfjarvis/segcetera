@@ -46,9 +46,9 @@ city <- seg_pattern(
   center.agents = 0,
   pow = 1,
   group = c(B = 1, A = 1),
-  noise.agents = 0.1,
+  noise.agents = 0,
   noise.location = 2,
-  grid = 'runif'
+  grid = 'hex'
 ) |>
   rename(resources = resource)
 ```
@@ -154,9 +154,7 @@ result |>
 
 ## Spatially aggregated data
 
-To approximate data like those available from the US Census, I aggregate the
-same people into Voronoi polygons. I spatially join the people to the polygons
-once, then count group members within each zone.
+To approximate data like those available from the US Census, I aggregate the micro-data into Voronoi polygons. The following code creates the polygons to cover the population bounding box:
 
 ```{r voronoi-partition}
 domain <- st_as_sfc(st_bbox(c(
@@ -182,6 +180,8 @@ voronoi <- tibble(
   mutate(zone_id = row_number())
 ```
 
+Peforming a spatial join matches each point to a Voronoi polygon. Then the data can be collapses to polygon-level counts and then re-joined the polygon shape definitions:
+
 ```{r aggregate-group-counts}
 people <- city |>
   st_as_sf(coords = c("x", "y")) |>
@@ -206,6 +206,8 @@ voronoi_groups <- voronoi |>
   mutate(across(all_of(group_cols), ~ replace_na(.x, 0)))
 ```
 
+Finally, we can plot the composition of each polygon:
+
 ```{r voronoi-group-plot, echo=FALSE}
 voronoi_groups |>
   mutate(
@@ -229,13 +231,9 @@ voronoi_groups |>
   theme_void()
 ```
 
-### Polygons as neighborhoods
+### Segregation measurement using raw polygons
 
-For aggregated data, I pass a vector of group count columns. With
-`surface = "raw"`, each polygon's counts are assigned to its representative
-point, which by default is a point on the surface. With distinct points,
-`bands = 0` uses each polygon's own composition and gives the non-spatial
-indices.
+When using aggregated data, we typically have a set of columns counting the numbers of different, mutually exclusive groups in each polygon. We can pass these in for the measurement of categorical segregation using a vector of column names supplied to the `variables` argument. With `surface = "raw"`, each polygon's counts are assigned to its representative point, which, by default is determined using the `st_point_on_surface()` function. With distinct points, `bands = 0` uses each polygon's own composition and gives the non-spatial indices. Additional bandwidths are based on the distance between each polygon's representative point. 
 
 ```{r aggregate-nonspatial}
 result_polygons <- seg(
@@ -250,9 +248,9 @@ result_polygons <- seg(
 )
 ```
 
-### Grid-based surfaces
+### Segration measurement via rasterization
 
-Rather than using polygons directly, we can instead distribute each polygon's counts over a finer grid. A crude approach is to create a grid and then match grid cells to (1) polygons that contain the grid cell's centroid, or, lacking that, (2) the polygon whose centroid is closest to the grid cell's centroid. We can then assign the polygon's population to the grid cells based on an evenness assumption. Essentially, we assume the population is evenly apportioned across any grid cells matched to the polygon. This means accepting the existence of strong population discontinuities at boundaries between polygons. This is accomplished by specifying `surface="grid"`.
+Rather than using polygons directly, we can instead rasterize, distributing each polygon's counts over a regular grid. A crude approach is to create a grid and then match grid cells to (1) polygons that contain the grid cell's centroid, or, lacking that, (2) the polygon whose centroid is closest to the grid cell's centroid. We can then assign the polygon's population to the grid cells based on an evenness assumption. Essentially, we assume the population is evenly apportioned across any grid cells matched to the polygon. This means accepting the existence of strong population discontinuities at boundaries between polygons. This is accomplished by specifying `surface="grid"`.
 
 But one could also apply smoothing to these gridded counts prior to measuring segregation. `segcetera` implements a population-count-preserving technique known as *pycnophylactic smoothing*, which is obtained by specifying `surface="pycno"`. Pycnophylactic smoothing iteratively reapportions each group's population to ensure smoother transitions across grid cells as one approaches the boundaries of the original polygons. This tends to shift the population of a given polygon towards constituent grid cells that are nearer to adjacent polygons with higher densities, and away from adjacent polygons with lower densities. Because the smoothing is done on a per-group basis, this also means that the composition can be shifted even if two polygons have the same overall population density. Given two adjacent polygons, one dominated by Group A and the other dominated by Group B, the Group B population in the first polygon will be shifted towards the second polygon, and the Group A population in the second polygon will be shifted towards grid cells near the first polygon.
 
@@ -309,7 +307,7 @@ bind_rows(
   theme_void()
 ```
 
-### Comparing the approaches
+## Comparing approaches
 
 Using the saved results from the above calls, we can compare the spatial segregation curves obtained when applying measurements to the original micro-data, polygon-aggregated data, gridded data, and gridded-and-smoothed data.
 
@@ -327,10 +325,9 @@ bind_rows(
   facet_wrap(vars(measure))
 ```
 
-Data aggregation seems to imply different compromises at small and medium spatial scales. At the smallest spatial scales, data aggregation leads us to understate the extent of segregation. Among the aggregated methods, a gridded-then-smoothed approach comes closest at the smallest scales. But at small-to-medium spatial scales, aggregated methods overstate the degree of segregation, and this overstatement is actually worse with the gridded-then-smoothed approach. So, at least in this case, gridding and smoothing do not present an across-the-board improvement to segregation measurement.
+Data aggregation seems to imply different compromises at small and medium spatial scales in this case. At the smallest spatial scales, data aggregation leads us to understate the extent of segregation. Among the aggregated methods, a gridded-then-smoothed approach comes closest at the smallest scales. But at small-to-medium spatial scales, aggregated methods overstate the degree of segregation, and this overstatement is actually worse with the gridded-then-smoothed approach. So, at least in this case, gridding and smoothing do not present an across-the-board improvement to segregation measurement.
 
-The compromises I identify above pertain to this particular population and aggregation method, and may not generalize to other populations and geographic data configurations. But the exercise serves as a warning: Users should examine the sensitivity of empirical claims to the methods used to deal with geographic aggregation.
-
+The compromises I identify above pertain to this particular population and aggregation method, and may not generalize to other populations, variables, and geographic data configurations. But the exercise serves as a warning: Users should examine the sensitivity of empirical claims to the methods used to deal with geographic aggregation.
 
 # Ordinal and continuous variables
 
@@ -416,9 +413,9 @@ We can then map the composition of the local environments in terms of the share 
 ```{r resource-localenv-map}  
 resource_groups <- unique(localenv_micro$category)
 localenv_micro |>
-  filter(variable == "resources", category == tail(resource_groups, 1)) |>
+  filter(category == tail(resource_groups, 1)) |>
   ggplot(aes(colour = value)) +
-  geom_sf() +
+  geom_sf(size = 0.3) +
   facet_wrap(~band, labeller = label_both) +
   scale_colour_viridis_c(
     limits = c(0, 1),
@@ -555,10 +552,10 @@ bind_rows(
 We now compare the original city with three alternatives. I vary the number of cycles and the noise in the agent scores. The alternatives use a hexagonal candidate grid. I reset the seed before generating each alternative.
 
 ```{r simulate-comparison-patterns}
-scenarios <- crossing(cycles = c(1, 3), noise.agents = c(0.1, 1))
+scenarios <- crossing(cycles = c(1, 3), noise.agents = c(0, 0.5))
 patterns <- Map(
   function(cycles, noise.agents) {
-    if (cycles == 1 && noise.agents == 0.1) {
+    if (cycles == 1 && noise.agents == 0) {
       return(city)
     }
     set.seed(2026)
@@ -595,7 +592,7 @@ patterns |>
   geom_point(size = 0.3) +
   coord_equal() +
   theme_void() +
-  facet_wrap(vars(pattern)) +
+  facet_wrap(vars(pattern), nrow = 2) +
   labs(title = "Groups") +
   scale_color_discrete(palette = c("red", "blue"), name = "group")
 ```
@@ -641,8 +638,13 @@ result_patterns |>
   bind_rows(.id = "pattern") |>
   ggplot(aes(x = band, y = value, group = pattern, color = pattern)) +
   geom_line() +
-  facet_wrap(vars(variable)) +
-  labs(x = "Bandwidth", y = "Information theory index")
+  facet_wrap(vars(variable), nrow = 2) +
+  labs(x = "Bandwidth", y = "Information theory index") +
+  theme(
+    aspect.ratio = 1,
+    legend.position = "inside",
+    legend.position.inside = c(0.75, 0.2)
+  )
 ```
 
 
