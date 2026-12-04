@@ -1,6 +1,7 @@
 ---
 title: "Worked Example: A 3 by 3 Grid"
 output: rmarkdown::html_vignette
+bibliography: segcetera-references.bib
 vignette: >
   %\VignetteIndexEntry{Worked Example: A 3 by 3 Grid}
   %\VignetteEngine{knitr::rmarkdown}
@@ -12,68 +13,67 @@ knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
   fig.width = 6,
-  fig.height = 4
+  fig.height = 4,
+  out.width = "100%"
 )
 ```
 
-# Introduction
+## Introduction
 
-This vignette walks through a very small example step by step. The goal is to
-make the local environment calculations and the resulting segregation indices
-easy to inspect.
-
-The example uses a 3 by 3 grid of unit cells. Cell centroids are located at
-half-unit coordinates. The upper-left three cells contain only group A, the
-lower-right three cells contain only group B, and the remaining diagonal cells
-contain equal counts of A and B.
+This vignette walks through a very small spatial segregation example, step by step. The goal is to make the segregation calculations more transparent and to confirm that `segcetera`'s engine produces measures that match what we can produce using a pure `R`-based approach. We start by loading the packages that will be used in this vignette.
 
 ```{r setup}
 library(segcetera)
 library(dplyr)
 library(tidyr)
 library(ggplot2)
+library(sf)
+```
 
-composition_scale <- function(name = "A share") {
+## Data
+
+The example uses a 3-by-3 grid of unit cells. Cell centroids are located at half-unit coordinates. The upper-left three cells contain only group A, the lower-right three cells contain only group B, and the remaining diagonal cells contain equal counts of A and B, with each cell containing a total of 10 occupants. The data are constructed as follows:
+
+```{r grid-data}
+grid <- tidyr::expand_grid(
+  y = 0.5 + 0:2,
+  x = 0.5 + 0:2
+) |>
+  arrange(-y, x) |>
+  mutate(
+    id = row_number(),
+    A = case_when(
+      y > x ~ 10,
+      y == x ~ 5,
+      .default = 0
+    ),
+    B = 10 - A
+  ) |>
+  select(id, x, y, A, B)
+```
+
+The compositions of these grid squares are presented below, along with an identifier for each cell.
+
+```{r grid-data-plot, echo=FALSE}
+color_scale <-
   scale_fill_gradient2(
     low = "#f4a6a6",
     mid = "#eee6ff",
     high = "#a8c7ff",
     midpoint = 0.5,
     limits = c(0, 1),
-    name = name
+    name = "A share"
   )
-}
-```
 
-# Data
+grid_theme <-
+  theme(
+    aspect.ratio = 1,
+    plot.subtitle = element_text(size = 10, hjust = 0.5),
+    axis.title.y = element_text(size = 10, angle = 90),
+    strip.text.y = element_text(size = 10, angle = 90),
+    panel.spacing = grid::unit(0, "mm")
+  )
 
-The grid is constructed so that `x` and `y` are the cell centroids. Because the
-cells have unit dimensions, a bandwidth of 1 includes the focal cell and its
-edge-adjacent neighbors. Diagonal neighbors are at distance `sqrt(2)` and are
-therefore outside the bandwidth.
-
-```{r grid-data}
-grid <- tidyr::expand_grid(
-  y = 2.5 - 0:2,
-  x = 0.5 + 0:2
-) |>
-  mutate(
-    id = row_number(),
-    row = 3 - (y - 0.5),
-    col = x + 0.5,
-    A = case_when(
-      row + col < 4 ~ 10,
-      row + col == 4 ~ 5,
-      TRUE ~ 0
-    ),
-    B = 10 - A
-  ) |>
-  select(id, row, col, x, y, A, B)
-
-grid
-```
-
-```{r grid-map}
 grid |>
   mutate(A_share = A / (A + B)) |>
   ggplot(aes(x = x, y = y, fill = A_share)) +
@@ -86,27 +86,134 @@ grid |>
     vjust = 1
   ) +
   geom_text(aes(label = paste0("A=", A, "\nB=", B)), size = 3.5) +
-  coord_equal() +
-  composition_scale() +
-  theme_minimal()
+  color_scale +
+  theme_void() +
+  grid_theme
 ```
 
-# Index Formulas
 
-The examples below calculate two multigroup indices. With two groups, these
-are also equal to their pairwise versions.
+## Calculating Spatial Segregation Indices in `R`
 
-For each focal cell $i$, let $t_i$ be the observed population count in the cell.
-Let $p_{im}$ be the local environment proportions for group $m$.
-Let $P_m$ be the regional proportion for group $m$. In this example with groups $A$ and $B$, every cell has
-10 people and the region is exactly balanced, so $P_A = P_B = 0.5$.
+Calculating composition-based spatial segregation indices requires two steps. First, we calculate a "local environment" for each point, polygon, or cell in our data. The local environment tells us what the population composition is, either in the given cell considered alone or when also accounting for the population of nearby cells. Once the local environment compositions are known, we assess segregation using a segregation index function. The function transforms the local compositions into a summary measure that tells us the average extent to which the composition of each local environment deviates from the overall population composition. I consider these two steps, and develop corresponding `R` functions, below.
+
+### Local environment calculations
+
+Calculating local environments depends on formulating a spatial weights matrix that tells us whether and to what degree each neighborhood should feature in each other neighborhood's local environment. These spatial weights are then used to compute weighted group counts and local population compositions for each point, polygon, or cell constituting the neighborhoods. To put it in clearer mathematical terms, let $N$ be the unit-by-group count matrix, with entry $n_{jm}$ giving the number of people in group $m$ in unit $j$. Let $W$ be the spatial weights matrix, with $w_{ij}$ giving the weight of unit $j$ in focal unit $i$'s local environment. Here we assume row normalization, so that $\sum_j w_{ij}=1$. Then the spatially weighted average group counts are given by
+
+$$C = WN, \qquad c_{im} = \sum_j w_{ij}n_{jm}.$$
+
+Writing $t_j = \sum_m n_{jm}$ for the observed population of unit $j$, the local share of group $m$ is
+
+$$p_{im} = \frac{c_{im}}{\sum_m c_{im}} = \frac{\sum_j w_{ij}n_{jm}}{\sum_j w_{ij}t_j}.$$
+
+There is no single, correct way of calculating the spatial weights. In fact, this is an ongoing point of contention in the segregation literature. For almost all analysts, some combination of theory and convention guides the choice of spatial weights. Reardon and O'Sullivan prefer conceptualizing space in terms of metric distances [@reardonMeasuresSpatialSegregation2004], but @osthMeasuringScaleSegregation2015 advocate for using a rank-based, k-nearest-neighbors approach. In the remainder of this vignette, we'll adopt the metric-distance approach for the sake of simplicity.
+
+However one chooses to conceptualize space, there are several ways to calculate the spatial weights in `R`. One straightforward approach is to use `R`'s native `dist()` function and matrix multiplication. This works well enough in our case because we have a small collection of neighborhoods. Filling out a matrix of spatial weights and performing computations with the resulting matrix is feasible. But working with larger data sets requires more care in managing memory and achieving reasonable processing times. This is one of the reasons the `segcetera` package exists.
+
+But for our clutch of nine neighborhoods, the following operations will suffice. The `localenv()` function below first constructs the distances between all pairs of neighborhoods and transforms these into weights based on a few different commonly used functions. *An important consideration here is the **bandwidth** (`bw`)*. This determines which cells count as neighbors. Elements of the spatial weights matrix are set to zero for any cell pair where the distance exceeds the bandwidth. This means that beyond the bandwidth, neighboring cells are excluded from local environment calculations. With the spatial weights set, matrix multiplication and row normalization are applied to obtain the spatially weighted average compositions. The arguments to the function are the original data, a bandwidth indicating which neighbors should be included or excluded from the weighted average, and a functional form for calculating the weights. The functional forms covered below include equal weighting, exponential decay, and a biweight. The function stores the unnormalized weights in `wgts` and divides the matrix product by their row sums. This gives the same average counts as multiplying by the row-normalized matrix $W$ in the equations above.
+
+```{r localenv-calculator}
+localenv <- function(
+  data,
+  bw = 0,
+  weighting = c("unweighted", "exponential", "biweight"),
+  pow = 3
+) {
+  weighting <- match.arg(weighting)
+  d <- as.matrix(dist(data[, c("x", "y")], diag = TRUE))
+  values <- as.matrix(data[, c("A", "B")])
+  if (bw == 0) {
+    wgts <- diag(nrow = nrow(data), ncol = nrow(data))
+  } else if (weighting == "unweighted") {
+    wgts <- matrix(data = 1, nrow = nrow(data), ncol = nrow(data))
+  } else if (weighting == "exponential") {
+    wgts <- exp(-(d / bw - 1))
+  } else if (weighting == "biweight") {
+    wgts <- (1 - (d / bw)^pow)^pow
+  }
+  wgts[d > bw] <- 0
+  wgts <- wgts
+  values <- wgts %*% values / rowSums(wgts)
+  data[, colnames(values)] <- values
+  list(out = data, wgts = wgts)
+}
+```
+
+We can calculate local environments for a range of bandwidths and weighting schemes as follows:
+
+```{r make-localenvs}
+settings <- expand.grid(
+  bw = c(0, 1, 2, 3),
+  weighting = c("unweighted", "exponential", "biweight"),
+  stringsAsFactors = FALSE
+)
+envs_R <- mapply(
+  bw = settings$bw,
+  weighting = settings$weighting,
+  MoreArgs = list(data = grid),
+  SIMPLIFY = FALSE,
+  function(data, bw, weighting) {
+    localenv <- localenv(data, bw, weighting)
+    localenv$setting <- paste0("bw=", bw, ", weighting=", weighting)
+    localenv$out$weighting <- weighting
+    localenv$out$bw <- bw
+    localenv
+  }
+)
+
+names(envs_R) <- envs_R |> lapply(\(x) x$setting) |> as.vector()
+```
+
+We can display the spatial weights matrix for the 0, 1, 2, and 3 unit bandwidths in the unweighted case as shown below.
+
+```{r spatial-weights-unw2}
+envs_R[grep("unweighted", names(envs_R))] |>
+  lapply(\(x) x$wgts)
+```
+
+And we can plot the resulting local compositions in a grid, presenting bandwidth across the columns and weighting functions across the rows. Note that, by design, the row and column indices in the spatial weights matrices match the indices of the neighborhoods in the figures.
+
+```{r plot-localenvs, echo=FALSE}
+envs_R |>
+  lapply(\(x) x$out) |>
+  bind_rows() |>
+  mutate(A_share = A / (A + B)) |>
+  ggplot(aes(x = x, y = y, fill = A_share)) +
+  geom_tile(color = "white", linewidth = 0.8, width = 1, height = 1) +
+  geom_text(
+    aes(x = x - 0.42, y = y + 0.38, label = id),
+    inherit.aes = FALSE,
+    size = 2.2,
+    hjust = 0,
+    vjust = 1
+  ) +
+  geom_text(
+    aes(label = paste0("A=", round(A, 1), "\nB=", round(B, 1))),
+    size = 2.2
+  ) +
+  coord_equal() +
+  facet_grid(weighting ~ bw, switch = "y", ) +
+  labs(subtitle = "bandwidth", y = "weighting") +
+  color_scale +
+  theme_void() +
+  grid_theme
+```
+
+A couple of observations about these local environments are worth highlighting. First, because every unit has 10 people, the returned A and B counts also sum to 10. The consistency between the raw and spatially weighted population totals follows from every unit having the same population. When population counts vary across units, the spatially weighted totals will generally differ from the raw totals. Second, because the biweight is designed to be 0 at the edge of the bandwidth, specifying `bw=1` yields the same local environment as specifying `bw=0` when one also specifies `weighting="biweight"`. While grid points one unit away technically fall within the bandwidth, they are nonetheless assigned a weight of 0 by the biweighting function.
+
+### Indices
+
+Segregation indices aim to summarize the mismatch between local population compositions and the composition of a global or other reference population. There are a number of disproportionality functions that have been proposed to quantify this mismatch, but considering just two is sufficient in the present case. One commonly used disproportionality function is based on information theory, and involves comparing the local population entropy of each cell, point, or polygon to the entropy in the reference population, typically the global population. Another commonly used measure is based on dissimilarity, which involves comparing absolute differences in the shares of target groups in each local environment to the shares in the full population. 
+
+#### Formulas
+
+Mathematically, for each focal cell $i$, let $t_i$ be the observed population count in the cell. Let $p_{im}$ be the local environment proportions for group $m$. Let $P_m$ be the regional proportion for group $m$, and let $T = \sum_i t_i$ be the total population. In this example with groups $A$ and $B$, every cell has 10 people and the region is exactly balanced, so $P_A = P_B = 0.5$.
 
 The information theory index is
 
 $$H = 1 - \frac{1}{T E}\sum_i t_i E_i,$$
 
-where $E_i$ is the entropy of the local environment and $E$ is the regional
-entropy.
+where $E_i$ is the entropy of the local environment and $E$ is the regional entropy.
 
 The dissimilarity index is
 
@@ -115,16 +222,17 @@ $$D = \frac{1}{2 T I}\sum_i t_i \sum_m |p_{im} - P_m|,$$
 
 where $I = \sum_m P_m(1 - P_m)$.
 
-The small helper below is intentionally written with ordinary `dplyr`
-operations. It returns both the cell-level calculations and the final indices.
+#### Function
+
+The function below calculates and returns these indices for the `grid` data frame prepared above. It uses the original counts supplied through the `raw` argument to characterize the overall population.
 
 ```{r index-helper}
 xlogx <- function(x) {
   if_else(x > 0, x * log(x), 0)
 }
 
-calculate_indices <- function(local_env, label) {
-  regional <- grid |>
+calculate_indices <- function(local_env, raw) {
+  regional <- raw |>
     summarise(
       T_A = sum(A),
       T_B = sum(B),
@@ -137,7 +245,7 @@ calculate_indices <- function(local_env, label) {
       I = P_A * (1 - P_A) + P_B * (1 - P_B)
     )
 
-  unit_calculations <- grid |>
+  unit_calculations <- raw |>
     select(id, t_A = A, t_B = B) |>
     mutate(t_i = t_A + t_B) |>
     left_join(local_env, by = "id") |>
@@ -150,325 +258,175 @@ calculate_indices <- function(local_env, label) {
       D_contrib = t_i * (abs(p_A - regional$P_A) + abs(p_B - regional$P_B))
     )
 
-  indices <- unit_calculations |>
+  unit_calculations |>
     summarise(
-      scenario = label,
-      information = 1 - sum(H_contrib) / (regional$T * regional$E),
-      dissimilarity = sum(D_contrib) / (2 * regional$T * regional$I)
-    )
-
-  list(
-    regional = regional,
-    units = unit_calculations,
-    indices = indices
-  )
-}
-```
-
-# No Spatial Weighting
-
-Without spatial weighting, each local environment is just the observed
-composition of the focal cell. This is the same calculation that `seg()`
-performs when `bands = 0`.
-
-```{r no-spatial-local-env}
-raw_env <- grid |>
-  select(id, A, B)
-
-raw_env
-```
-
-```{r no-spatial-indices}
-raw_calc <- calculate_indices(raw_env, "No spatial weighting")
-
-raw_calc$regional
-raw_calc$units |>
-  select(id, t_i, A, B, p_A, p_B, E_i, H_contrib, D_contrib)
-```
-
-# Bandwidth 1 Without Distance Weights
-
-Now use a radius bandwidth of 1. The first table lists every focal-neighbor
-pair inside the bandwidth. The unweighted local environment gives each listed
-neighbor, including the focal cell, equal weight.
-
-```{r radius-neighbors}
-nghbr_pairs <- grid |>
-  select(focal_id = id, focal_x = x, focal_y = y) |>
-  tidyr::crossing(
-    grid |>
-      select(nghbr_id = id, nghbr_x = x, nghbr_y = y, A, B)
-  ) |>
-  mutate(
-    distance = sqrt(
-      (focal_x - nghbr_x)^2 + (focal_y - nghbr_y)^2
-    )
-  ) |>
-  filter(distance <= 1) |>
-  arrange(focal_id, distance, nghbr_id)
-
-nghbr_pairs
-```
-
-```{r unweighted-env}
-unweighted_env <- nghbr_pairs |>
-  mutate(weight = 1) |>
-  group_by(id = focal_id) |>
-  summarise(
-    neighbors = paste(nghbr_id, collapse = ", "),
-    A = sum(weight * A) / sum(weight),
-    B = sum(weight * B) / sum(weight),
-    .groups = "drop"
-  )
-
-unweighted_env
-```
-
-```{r unweighted-indices}
-unweighted_calc <- calculate_indices(
-  unweighted_env |> select(id, A, B),
-  "Bandwidth 1, unweighted"
-)
-
-unweighted_calc$units |>
-  select(id, t_i, A, B, p_A, p_B, E_i, H_contrib, D_contrib)
-```
-
-# Bandwidth 1 With Distance Weights
-
-For the weighted example, use the exponential kernel. With bandwidth
-normalization, the weight is `exp(-distance / bandwidth)`. Since the bandwidth
-is 1, the focal cell has weight `exp(0) = 1` and each edge-adjacent neighbor
-has weight `exp(-1)`.
-
-```{r weighted-env}
-weighted_env <- nghbr_pairs |>
-  mutate(weight = exp(-distance / 1)) |>
-  group_by(id = focal_id) |>
-  summarise(
-    neighbors = paste(nghbr_id, collapse = ", "),
-    weight_sum = sum(weight),
-    A = sum(weight * A) / weight_sum,
-    B = sum(weight * B) / weight_sum,
-    .groups = "drop"
-  )
-
-weighted_env
-```
-
-```{r weighted-indices}
-weighted_calc <- calculate_indices(
-  weighted_env |> select(id, A, B),
-  "Bandwidth 1, exponential"
-)
-
-weighted_calc$units |>
-  select(id, t_i, A, B, p_A, p_B, E_i, H_contrib, D_contrib)
-```
-
-# Compare with seg()
-
-The hand calculations above should match `seg()` exactly. The calls below
-calculate only the information theory and dissimilarity indices, using
-overall scope to keep the output focused.
-
-```{r segcetera-comparison}
-coords <- as.matrix(grid[, c("x", "y")])
-counts <- as.matrix(grid[, c("A", "B")])
-
-seg_to_table <- function(result, scenario) {
-  as.data.frame(result, what = "indices") |>
-    select(measure, value) |>
-    tidyr::pivot_wider(names_from = measure, values_from = value) |>
-    transmute(
-      scenario = scenario,
-      information = information,
-      dissimilarity = dissimilarity
+      D = sum(D_contrib) / (2 * regional$T * regional$I),
+      H = 1 - sum(H_contrib) / (regional$T * regional$E)
     )
 }
+```
 
-seg_raw <- seg(
-  coords,
-  variables = list(groups = seg_categorical(vars = c("A", "B"))),
-  data = counts,
-  bands = 0,
-  weighting = "unweighted",
-  measures = c("information", "dissimilarity"),
-  scope = "overall"
+The one thing we have to be careful about is that the local environment counts for different spatial weighting schemes won't necessarily yield totals that match up with the overall population. We protect against this by including a `raw` data argument, which will allow our function to calculate overall population composition using, in our case, the counts in the original `grid` data frame.
+
+### Segregation indices from local environments
+
+We can use the functions above to calculate spatial and non-spatial segregation indices. In fact, "non-spatial" indices are just special cases of a broader set of spatial segregation indices, where we assume the spatial weight is 1 between co-occupants of the same district, cell, or polygon, and 0 for those who are not co-occupants. This what we will obtain when we set the bandwidth to 0. We can calculate segregation indices for all of the local environments we produced---varying in bandwidth and spatial weighting function---as follows:
+
+```{r calc-indices}
+indices_R <-
+  bind_cols(
+    settings,
+    lapply(envs_R, \(x) x$out) |>
+      lapply(calculate_indices, raw = grid) |>
+      bind_rows()
+  ) |>
+  relocate(weighting, .before = bw) |>
+  arrange(weighting, bw)
+```
+
+and we can plot segregation curves for all of our cases, separately for the dissimilarity and information theory indices, as follows:
+
+```{r plot-indices}
+indices_R |>
+  pivot_longer(
+    cols = c(D, H),
+    names_to = "measure",
+    values_to = "value"
+  ) |>
+  ggplot(aes(x = bw, y = value, color = weighting)) +
+  geom_line() +
+  theme_minimal() +
+  facet_wrap(vars(measure)) +
+  labs(y = "Index value") +
+  theme(
+    legend.position = "inside",
+    legend.position.inside = c(0.02, 0.02),
+    legend.justification.inside = c(0, 0)
+  )
+```
+
+## Using `segcetera`
+
+`segcetera` is designed to produce the same segregation measurements as those presented above. The question is: when we use `segcetera`, do we obtain the same results as our R implementation? We can produce the corresponding local environments and segregation measures in three calls to the `seg` function, which is the main workhorse in the `segcetera` package. We repeat the call for each weighting function, requesting `output="full"` to obtain both the segregation measures and the local environments.
+
+```{r segcetera-indices}
+weightings <- c("unweighted", "biweight", "exponential")
+results_segcetera <- lapply(
+  weightings,
+  function(weighting) {
+    seg(
+      grid,
+      variables = c("A", "B"),
+      coords = c("x", "y"),
+      bands = c(0, 1, 2, 3),
+      weighting = weighting,
+      output = "full"
+    )
+  }
 )
+names(results_segcetera) <- weightings
+```
 
-seg_unweighted <- seg(
-  coords,
-  variables = list(groups = seg_categorical(vars = c("A", "B"))),
-  data = counts,
-  bands = 1,
-  weighting = "unweighted",
-  measures = c("information", "dissimilarity"),
-  scope = "overall",
-  output = "full"
+
+### Local environments from `segcetera`
+
+It takes a bit of work, but we can extract the local environments from the `segcetera` output, rearrange the data to match the previous `localenvs` results obtained using our custom `R` functions, and plot them.
+
+```{r segcetera-localenv}
+envs_segcetera <- results_segcetera |>
+  lapply(st_as_sf, what = "env") |>
+  lapply(function(x) {
+    pivot_wider(
+      x,
+      id_cols = c(variable, band, location, geometry),
+      names_from = category,
+      values_from = value
+    )
+  }) |>
+  bind_rows(.id = "weighting") |>
+  mutate(xy = as.data.frame(sf::st_coordinates(geometry))) |>
+  sf::st_drop_geometry() |>
+  unnest_wider(xy) |>
+  rename(x = X, y = Y) |>
+  mutate(A_share = A, A = 10 * A, B = 10 * B)
+```
+
+Plotting the these local environments produces a plot that is, at least superfically, identical to the local environment plots produced using the "pure" `R` functions above. 
+
+```{r segcetera-localenv-plot, echo=FALSE}
+envs_segcetera |>
+  ggplot(aes(x = x, y = y, fill = A_share)) +
+  geom_tile(color = "white", linewidth = 0.8, width = 1, height = 1) +
+  geom_text(
+    aes(x = x - 0.42, y = y + 0.38, label = location),
+    inherit.aes = FALSE,
+    size = 2.2,
+    hjust = 0,
+    vjust = 1
+  ) +
+  geom_text(
+    aes(label = paste0("A=", round(A, 1), "\nB=", round(B, 1))),
+    size = 2.2
+  ) +
+  coord_equal() +
+  facet_grid(weighting ~ band, switch = "y", ) +
+  labs(subtitle = "bandwidth", y = "weighting") +
+  color_scale +
+  theme_void() +
+  grid_theme
+```
+
+We can also directly compare the local environment results from the custom `R` functions with those from the `segcetera` package.
+
+```{r compare-localenvs}
+all.equal(
+  envs_segcetera |>
+    arrange(weighting, band, -y, x) |>
+    select(A, B),
+  envs_R |>
+    lapply(\(x) x$out) |>
+    bind_rows() |>
+    arrange(weighting, bw, -y, x) |>
+    select(A, B)
 )
+```
 
-seg_weighted <- seg(
-  coords,
-  variables = list(groups = seg_categorical(vars = c("A", "B"))),
-  data = counts,
-  bands = 1,
-  weighting = "exponential",
-  measures = c("information", "dissimilarity"),
-  scope = "overall",
-  output = "full"
-)
+This confirms that `segcetera` and our custom `R` functions produce essentially identical results.
 
-manual_indices <- bind_rows(
-  raw_calc$indices,
-  unweighted_calc$indices,
-  weighted_calc$indices
+### Indices from `segcetera`
+
+We can also extract the segregation index values from our `segcetera` results, here doing a bit of work to format them in accordance with the output from our `R` functions.
+
+```{r extract-indices-segcetera}
+indices_segcetera <-
+  results_segcetera |>
+  lapply(as.data.frame, what = "indices") |>
+  bind_rows(.id = "weighting") |>
+  filter(measure %in% c("dissimilarity", "information")) |>
+  select(-variable, bw = band) |>
+  mutate(value = round(value, 10)) |>
+  pivot_wider(values_from = "value", names_from = "measure") |>
+  rename(D = dissimilarity, H = information) |>
+  arrange(weighting, bw)
+```
+
+Then we can join the results together and inspect the values calculated using the custom `R` functions and their `segcetera` counterparts:
+
+```{r compare-indices}
+left_join(
+  indices_R,
+  indices_segcetera,
+  by = c("weighting", "bw"),
+  suffix = c(".R", ".segcetera")
 ) |>
-  mutate(source = "dplyr")
-
-seg_indices <- bind_rows(
-  seg_to_table(seg_raw, "No spatial weighting"),
-  seg_to_table(seg_unweighted, "Bandwidth 1, unweighted"),
-  seg_to_table(seg_weighted, "Bandwidth 1, exponential")
-) |>
-  mutate(source = "segcetera")
+  relocate(D.segcetera, D.R, H.segcetera, H.R, .after = bw)
 ```
 
-The next two figures compare the local environments produced by the manual
-`dplyr` calculations with the local environments returned by `seg()`. The
-labels report local population shares.
+And lastly, we can assess whether the results are identical within reasonable machine tolerances:
 
-```{r local-env-plot-helper}
-index_labels <- bind_rows(manual_indices, seg_indices) |>
-  mutate(
-    facet_label = paste0(
-      source,
-      "\nH=",
-      sprintf("%.3f", information),
-      "\nD=",
-      sprintf("%.3f", dissimilarity)
-    )
-  ) |>
-  select(scenario, source, facet_label)
-
-local_env_plot_data <- function(manual_env, seg_result, scenario) {
-  seg_env <- as.data.frame(seg_result$analyses$groups$env[[1]])
-  scenario_labels <- index_labels |>
-    filter(.data$scenario == .env$scenario)
-
-  bind_rows(
-    grid |>
-      select(id, x, y) |>
-      left_join(manual_env |> mutate(.total=A+B, across(c(A,B), ~.x/.total)) |> select(id, A, B), by = "id") |>
-      mutate(source = "dplyr"),
-    grid |>
-      select(id, x, y) |>
-      mutate(
-        A = seg_env$A,
-        B = seg_env$B,
-        source = "segcetera"
-      )
-  ) |>
-    left_join(
-      scenario_labels,
-      by = "source"
-    ) |>
-    mutate(
-      facet_label = factor(
-        facet_label,
-        levels = scenario_labels |>
-          arrange(match(source, c("dplyr", "segcetera"))) |>
-          pull(facet_label)
-      ),
-      A_share = A / (A + B),
-      label = paste0(
-        "A=",
-        round(A, 2),
-        "\nB=",
-        round(B, 2)
-      )
-    )
-}
-
-plot_local_env_comparison <- function(plot_data) {
-  ggplot(plot_data, aes(x = x, y = y, fill = A_share)) +
-    geom_tile(color = "white", linewidth = 0.8, width = 1, height = 1) +
-    geom_text(
-      aes(x = x - 0.42, y = y + 0.38, label = id),
-      inherit.aes = FALSE,
-      size = 3,
-      hjust = 0,
-      vjust = 1
-    ) +
-    geom_text(aes(label = label), size = 3.2) +
-    facet_wrap(~facet_label) +
-    coord_equal() +
-    composition_scale("Local A share") +
-    theme_minimal()
-}
+```{r equal-indices}
+all.equal(indices_R$D, indices_segcetera$D)
+all.equal(indices_R$H, indices_segcetera$H)
 ```
 
-```{r unweighted-local-env-map}
-unweighted_plot_data <- local_env_plot_data(
-  unweighted_env,
-  seg_unweighted,
-  "Bandwidth 1, unweighted"
-)
-
-plot_local_env_comparison(unweighted_plot_data)
-
-tibble(
-  local_environments_equal = isTRUE(all.equal(
-    unweighted_plot_data |>
-      filter(source == "dplyr") |>
-      arrange(id) |>
-      select(A, B),
-    unweighted_plot_data |>
-      filter(source == "segcetera") |>
-      arrange(id) |>
-      select(A, B),
-    tolerance = 1e-12
-  ))
-)
-```
-
-```{r weighted-local-env-map}
-weighted_plot_data <- local_env_plot_data(
-  weighted_env,
-  seg_weighted,
-  "Bandwidth 1, exponential"
-)
-
-plot_local_env_comparison(weighted_plot_data)
-
-tibble(
-  local_environments_equal = isTRUE(all.equal(
-    weighted_plot_data |>
-      filter(source == "dplyr") |>
-      arrange(id) |>
-      select(A, B),
-    weighted_plot_data |>
-      filter(source == "segcetera") |>
-      arrange(id) |>
-      select(A, B),
-    tolerance = 1e-12
-  ))
-)
-```
-
-```{r equality-check}
-comparison <- manual_indices |>
-  select(-source) |>
-  inner_join(
-    seg_indices |> select(-source),
-    by = "scenario",
-    suffix = c("_dplyr", "_spseg")
-  ) |>
-  mutate(
-    information_equal = abs(information_dplyr - information_spseg) < 1e-12,
-    dissimilarity_equal = abs(dissimilarity_dplyr - dissimilarity_spseg) < 1e-12
-  )
-
-comparison |>
-  select(scenario, information_equal, dissimilarity_equal)
-```
+Once again, we find that our custom `R` functions and the `segcetera` package produce the same results. That's encouraging! 

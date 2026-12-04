@@ -4,7 +4,7 @@ output:
   rmarkdown::html_vignette:
     toc: true
     toc_depth: 2
-bibliography: segregation-references.bib
+bibliography: segcetera-references.bib
 vignette: >
   %\VignetteIndexEntry{Measure Definitions, Local Variation, and Contributions}
   %\VignetteEngine{knitr::rmarkdown}

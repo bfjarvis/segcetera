@@ -1,0 +1,1890 @@
+---
+title: "Segregation Measurement and Generalized Location Systems: A Synthesis"
+subtitle: "Learning a joint profile of residential sorting"
+format:
+  html:
+    toc: true
+    embed-resources: true
+    code-fold: true
+    code-summary: "Show reproducible R code"
+execute:
+  message: false
+  warning: true
+---
+
+## The comparative measurement problem
+
+Segregation has an omni-dimensional quality. 
+
+When affluent households become more centralized, do they also come to occupy denser housing, or has their location changed while their relative concentration has held steady? A city with a dense core can register increases on both indices as a consequence of the same residential shift. A city with dense housing distributed across several outlying districts gives the two dimensions room to vary separately. Comparing each index in turn tells us the direction of each change. The harder question is how much of the observed contrast across places or periods is shared, and which features of the residential arrangement distinguish the dimensions.
+
+Massey and Denton examined twenty segregation indices together and identified five dimensions: evenness, exposure, concentration, centralization and clustering. Applied comparisons often begin farther downstream, with an analyst selecting a few available indices and comparing places on each in turn. That choice can determine which differences come into view. Moreover, indices can be empirically correlated because the same residential arrangement affects several of them. A collection of city rankings gives little indication of where the measures tell a common story and where they distinguish genuinely different arrangements. [Massey and Denton (1988)](https://doi.org/10.1093/sf/67.2.281)
+
+There are two reasons to widen the comparison. The first is synthesis. We want to say, for example, that affluent households in one city are more central, experience similar exposure to poorer households, and occupy denser housing than their counterparts elsewhere. The second is coverage. Some ideas already have a mathematical formulation but sit outside the usual five-index comparison. Echenique and Fryer’s spectral segregation index captures recursive isolation: a resident’s isolation depends partly on how isolated their contacts are. Other recurring arrangements may still lack a name or measure. Both possibilities give us reasons to preserve the spatial configuration long enough to ask what a familiar index misses. [Echenique and Fryer (2007)](https://academic.oup.com/qje/article-abstract/122/2/441/1942064)
+
+Existing research already shows that segregation has discoverable structure. Reardon and colleagues compare the geographic scales at which racial groups live apart. Chodrow uses spatial regionalization and information theory to identify structure at multiple scales within and across cities. Kinkhabwala and colleagues go a step further toward prediction, learning functions from neighborhood population counts that forecast changes in racial composition. These are close precedents for both inductive measurement and transferable functions. They motivate a different comparative question: when two places are equally well described by an existing measure or predictor, what *additional feature of the residential arrangement* would distinguish them, and where else would that distinction recur? [Reardon et al. (2008)](https://doi.org/10.1353/dem.0.0019) · [Chodrow (2017)](https://pmc.ncbi.nlm.nih.gov/articles/PMC5676902/) · [Kinkhabwala et al.](https://arxiv.org/abs/2108.04084)
+
+We follow the same simulated cities through two readings of their residential arrangements. The first specifies established measures before fitting a location model. The second learns recurring functions of spatial positions and attributes, withholding the names and values of the benchmarks during learning. We bring the readings together on the same assignment task to ask what they share and what each adds. This also gives an analyst who proposes a new index a way to test its claim to measure a distinct feature.
+
+## Six reference cities in two periods
+
+A city name and period identify a fixed map of occupied homes and assigned income ranks. Independent draws are labeled as replications when we test transfer.
+
+Each panel below comes from `segcetera::seg_pattern()`. Its two stages let us change where housing is concentrated and how residents sort across the available housing. We use four reference designs and two mixed designs. Period 2 increases agent noise; in the outer-rank design it also weakens the centrality parameter. We reuse the seed within a city's paired maps to hold housing fixed. Positive or negative resource coefficients change which end of the resource distribution is assigned first. The names describe the generating contrasts. The learner never sees them, the coordinates of the center, or the generator settings.
+
+```{r}
+library(ggplot2)
+set.seed(612)
+design <- data.frame(
+  city = c(
+    "Core",
+    "Outer",
+    "Pockets",
+    "Diffuse",
+    "Broad patches",
+    "Compact pockets"
+  ),
+  cycles = c(1, 1, 3, 2, 1, 3),
+  center_agent = c(5, 5, 0, 0, 0.4, 0.6),
+  center_home = c(1, 1, 0, 0, 0, 3),
+  home_noise = c(1, 1, 1, 4, 3, 0.3),
+  noise = c(0.25, 0.25, 0.2, 3, 0.4, 0.35),
+  resource_coef = c(-1, 1, 1, 1, -1, 1)
+)
+make_city <- function(d, period, seed, n = 160) {
+  set.seed(seed)
+  center <- d$center_agent
+  if (period == 2 && center == 5 && d$resource_coef == 1) {
+    center <- 1
+  }
+  city <- segcetera::seg_pattern(
+    N = n,
+    grid = "runif",
+    side = 1,
+    cycles = d$cycles,
+    pow = 1,
+    center.locations = d$center_home,
+    center.agents = center,
+    noise.location = d$home_noise,
+    noise.agents = d$noise + (period - 1) * 0.8,
+    coef.score = c(resource = d$resource_coef)
+  )
+  city$r <- (rank(city$resource, ties.method = "average") - 0.5) / n
+  city
+}
+make_maps <- function(d, seed) {
+  do.call(
+    rbind,
+    lapply(1:2, function(t) {
+      m <- make_city(d, t, seed, n = 360)
+      transform(m, city = d$city, period = paste("Period", t))
+    })
+  )
+}
+maps <- do.call(
+  rbind,
+  lapply(seq_len(nrow(design)), function(i) {
+    make_maps(design[i, ], 700 + i)
+  })
+)
+maps$city <- factor(maps$city, levels = design$city)
+atlas_city <- function(i, t = 1L) {
+  m <- maps[maps$city == design$city[i] & maps$period == paste("Period", t), ]
+  stopifnot(nrow(m) == 360L)
+  m
+}
+```
+
+```{r}
+#| label: fig-city-atlas
+#| fig-width: 11
+#| fig-height: 4.7
+#| fig-cap: "Each dot is an occupied home; color is its resident’s regional income rank. Empty space and color variation show the two stages of the generator separately. Compare the same column over time, then compare Core with Outer and Pockets with Compact pockets."
+ggplot(maps, aes(x, y, color = r)) +
+  geom_point(size = 0.65) +
+  coord_equal() +
+  facet_grid(period ~ city) +
+  scale_color_viridis_c(name = "Income rank", limits = c(0, 1)) +
+  theme_void() +
+  theme(strip.text = element_text(size = 11), legend.position = "bottom")
+```
+
+Core and Outer use a strong central utility with opposite income ordering. Pockets has several local peaks. Compact pockets uses a similar periodic assignment over a more centrally concentrated housing supply. Diffuse gives noise a larger role in assignment. These settings vary centrality, clustering scale, evenness, and concentration, with interactions: a generator parameter is a manipulation, and the realized pattern is the evidence. For an external check we record the correlation of rank with distance to the known center, the dissimilarity of upper- and lower-half residents across a fixed four-by-four grid, and the fraction of equally sized grid cells needed to house half the residents. The land share measures the overall footprint. For relative concentration, we compare the local housing density ranks experienced by the upper and lower halves of the income distribution. A rank-only assignment analysis is conditional on the housing supply.
+
+## A common framework for residential assignments
+
+A sociological starting point is Butts’s generalized location system. A household’s location is one element of a feasible assignment of households to places. Specifying statistics of the whole assignment gives a way to ask how much more probable one residential configuration is than another. Petrescu-Prahova brought this approach directly to ethnic residential segregation. In-group attraction and out-group avoidance have substantive interpretations before estimation; varying their weights in simulation reveals what settlement patterns those terms can produce. This tradition supplies both the probability model for an assignment contrast and a sociological interpretation of its terms. [Butts (2007)](https://doi.org/10.1111/j.1467-9531.2006.00187.x) · [Petrescu-Prahova (2007), pp. 225–246](https://link.springer.com/book/10.1007/978-0-387-47681-0) · [Petrescu-Prahova (2009)](https://csss.uw.edu/files/working-papers/2009/wp91.pdf)
+
+Let $s$ assign residents to homes. Write $T(D,X_s)$ for a vector of functions of spatial proximity and the resident attributes under that assignment. The framework fixes the feasible assignments and the comparison between them. The choice of functions remains open. A component might be an exposure index, a weighted interaction between two residents’ ranks, or a feature of several residents and the distances among them. This choice is where the deductive and inductive approaches diverge.
+
+The general aim is to find families of functions, and parameter values within those families, that bring patterns of proximity and attribute association into correspondence. Either side can anchor the comparison. Given a particular association, such as same-race pairs at similar income ranks, which combination of residential and workplace proximities corresponds most closely to it? Given a particular proximity pattern, such as pairs who live far apart but work nearby, which attribute associations characterize those pairs? We can also learn both transformations together. These choices determine what is held fixed during learning. They imply no causal direction.
+
+“Closest” takes its meaning from the comparison we want to make. One descriptive criterion is the correlation, over a common reference distribution of pairs, between a transformed proximity and a transformed attribute association. To learn both sides, we can center and normalize the candidate functions on that reference, limit their flexibility, and test the selected pair of functions on held-out cities. In the assignment task the criterion is predictive: a correspondence earns weight when its change helps distinguish the observed assignment from a feasible alternative. The two criteria can select different functions. Either can extend to paths and triangles by retaining the identities of the people who share their endpoints. Once learned, the functions stay fixed for comparison: a mode describes the shared form of the correspondence, and its city-specific strength is a coordinate of the city's spectrum.
+
+### What the city supplies
+
+For city-period $c$, let $D_c$ contain distances between identified homes and $X_c$ the aligned resident attributes. A complete Euclidean distance matrix recovers the centered point configuration up to rotation and reflection. A graph of observed travel connections is another possible input. For income we use regional midranks, preserving the assignment under every strictly increasing income transformation. For categorical data we retain labels; for multivariate data we keep whole household records together. Which residents qualify, what constitutes one home, and whether a sampled pair weights people or areas equally are parts of the comparison. [Gower (1966)](https://doi.org/10.1093/biomet/53.3-4.325)
+
+For a pair of sites $i,j$, let $s_{ij}$ describe their spatial relationship and $b_{ij}=(x_i,x_j)$ their attributes. For unordered income ranks the pair mean and absolute gap recover both ordered-by-size endpoint ranks. The gap alone loses information about whether a close pair lies near the top or bottom. Useful spatial features include separation, place in the wider footprint, and graph filters at specified spatial reaches. A common length unit makes two kilometers comparable across cities; a distance percentile measures reach relative to each city's opportunities. Reardon's multiscale profiles and Duchin and colleagues' analysis of spatial operators are particularly relevant to this choice. [Reardon et al. (2008)](https://doi.org/10.1353/dem.0.0019) · [Duchin, Murphy and Weighill (2023)](https://doi.org/10.1137/21M1466773)
+
+Choose common spatial functions $\phi_p$ and attribute functions $\psi_q$. A direct descriptive surface is $M_c[p,q]=\operatorname{Cov}_{ij}(\phi_p(s_{ij}),\psi_q(b_{ij}))$, under a stated pair-sampling design. Its entries can represent, for example, excess correspondence of short distances with high–high endpoint pairs. Singular vectors find combinations with high covariance; scaling by the within-side covariance matrices instead targets correlation. Compare cities in the common feature system. Independently optimizing and discarding all but the strongest combination in each city can give different names to nearly identical patterns.
+
+### Why compare two assignments?
+
+Hide the **ordering** of two known resident records. Put them back both ways. This produces two complete, feasible cities on exactly the same homes, with exactly the same population and attribute margins. Write $X^A$ and $X^B$ for the completed attribute matrices in randomized candidate order, and $Y=1$ if A was observed. For any collection of whole-configuration scores $T$, the explanatory variables for the trial are
+
+$$
+\Delta T = T(D,X^A)-T(D,X^B).
+$$
+
+**Which changes in the configuration make the observed assignment more probable?** A score can be a published dissimilarity or exposure index, a learned interaction between distance and the attributes at both ends of a pair, or a nonlinear function of entire neighborhoods. The same scoring procedure sees both completed maps. The observed-order indicator enters only as the response. When computational shortcuts are used, they should reproduce the change measured by rescoring both maps.
+
+For example, exchanging two residents can change whom *each focal resident* sees and who *sees either of them*. A directed nearest-neighbor exposure index counts both effects; looking only at the two focal residents' outgoing neighborhoods can give a wrong change. In a symmetric pair sum the direct edge between the two homes has the same unordered endpoint attributes in both alternatives, so its contribution cancels. A triangle containing both homes can still change because each candidate now sits at a different distance from the third resident. Terms involving only visible residents cancel in an additive score; in a normalized or nonlinear index their values can affect how much a focal change matters. Geography, the visible population, and their relationships all remain part of the configuration being scored.
+
+A simple model is $\operatorname{logit}P(Y=1)=\theta^\top\Delta T$. A nonlinear map-level score gives $S_\theta(T_A)-S_\theta(T_B)$, allowing the same index change to have different effects at different baseline levels while retaining a coherent probability law over maps. One inducible dictionary uses the full pair matrices: take the inner product of a spatial kernel $K_h(D)$ with an attribute kernel $B_v(X)$ computed under each assignment, and difference the two inner products. Higher-order channels can retain shared neighbor identities before aggregation. Orthonormality under common probes is useful for comparing learned directions across cities; it is optional for the predictive inputs. A predictor that instead accesses only a bounded visible neighborhood targets a restricted information task. It cannot exactly evaluate an arbitrary citywide index without the remaining records or sufficient summaries.
+
+
+Suppose a compatibility score $S_c(x,D)$ aggregates products $\phi_p(s_{ij})\psi_q(b_{ij})$ over pairs. Further terms may act on triples of sites and their attributes. For complete surroundings and an assignment law proportional to $\exp S_c$, the log odds of restoring the observed assignment $x$ over a swap $x'$ are exactly $S_c(x,D)-S_c(x',D)$. Only terms affected by the exchange enter this difference. At a uniform assignment model the conditional likelihood score for any feature is its observed value minus its average over the two possible assignments. **A correspondence becomes predictive when the two plausible arrangements exhibit different amounts of it.** Citywide covariance, the swap contrast, and a fitted coefficient are related quantities with different sampling references.
+
+Binary attributes on a fixed network already have joint models of this general kind. Permutation pseudolikelihood supplies the conditional two-record comparison, and masked graph learning supplies flexible ways of predicting from network context. Their combination here serves comparative measurement. With partial surroundings a discriminative model can estimate conditional odds directly. Generating new assignments from those odds additionally requires compatibility around cycles of swaps; differencing a global score guarantees that property. [Robins, Pattison and Elliott (2001)](https://explorer.bee.oregonstate.edu/Topic/InfluenceNetworks/Documents/Robins2001_Article_NetworkModelsForSocialInfluenc.pdf) · [Mukherjee (2016)](https://doi.org/10.1214/15-AOS1389) · [Hou et al. (2022)](https://arxiv.org/abs/2205.10803)
+
+## Deductive assessment with established measures
+
+Butts’s framework already accommodates a deductive joint assessment. Choose a statistic for each conceptual dimension and put all of them in one potential for the whole settlement. Each proposed exchange of residents changes several statistics at once. Across exchanges, one can ask whether a gain in centralization helps predict the observed assignment among alternatives with comparable changes in concentration and clustering. The observed indices describe levels in a city. The fitted weights describe how their changes jointly distinguish feasible assignments. Their separate contributions are identifiable to the extent that the exchanges vary those changes independently. The opportunity here is to bring this joint deductive analysis into contact with a representation learned from the same exchanges.
+
+### From a location model to a ridge prediction task
+
+Take the six first-period designs and condition on the occupied homes and the observed income ranks. Every permutation of these ranks is a feasible assignment. For each city design $c$, give assignment $s$ probability proportional to $\exp\{\beta_c^\top T(s)\}$, with a uniform reference over permutations. The five entries of $T$ are grid dissimilarity, upper-half exposure to lower-half residents among seven neighbors, local rank clustering, affluent centralization and affluent relative concentration. Clustering is the proportional reduction in the mean squared rank gap among seven nearest neighbors relative to random distinct pairs. Centralization is minus the correlation between income rank and distance to the center. Relative concentration is the difference between the two income halves in mean housing-density percentile, with density ranked by proximity to the seventh nearest home. These are operational choices for this example. The two density groups can occupy the same mean radius while differing on concentration. [Butts (2007)](https://doi.org/10.1111/j.1467-9531.2006.00187.x)
+
+Conditioning on the two homes and the unordered candidate ranks cancels the normalizing constant. The exact conditional log odds are $\beta_c^\top[T(s_A)-T(s_B)]$. We estimate the coefficients by ridge-penalized *pairwise conditional pseudolikelihood*. Each row compares two whole assignments on one map. Swaps on the same realization reuse residents and surroundings. We fit on the canonical first-period maps and evaluate transfer on independent replications, giving each evaluation map equal weight.
+
+In estimation we sample swaps, present the two assignments in random order, and code $y=1$ when the first is observed. Let $v$ be the vector of first-minus-second index differences, with each column divided by its training root-mean-square change. We minimize
+
+$$
+\frac{1}{m}\sum_{k=1}^m\left[\log(1+\exp(v_k^\top b))-y_k v_k^\top b\right]
++\frac{\lambda}{2}\sum_j b_j^2 .
+$$
+
+The distinction between the model and the fit matters here. For a linear whole-map potential and a uniform reference over feasible assignments, the two-assignment conditional probability follows exactly from the location model. The approximation enters when estimating its parameters from sampled, overlapping conditional comparisons in place of the full map likelihood. Ridge shrinks coefficients on the common swap scale, stabilizing predictions when several indices move together. We use $\lambda=0.04$ and no intercept: reversing presentation order reverses the log odds. A difference of one bit per swap is the gain from replacing a fair guess with certain correct prediction.
+
+**Why ridge here?** The five indices were chosen to give every city the same substantive questions. Suppose changes in clustering and exposure carry almost the same information on feasible swaps. Ridge can retain both and stabilize their combined prediction. Lasso can assign the signal to one index in one city and to the other in the next. The resulting difference in selected indices could exaggerate the difference between the cities. Even ridge cannot establish separate substantive effects when the observed swaps provide little independent variation. The held-out comparison omitting one index at a time addresses how much each adds under that constraint.
+
+The trade-off changes in exploratory work. With many distance bands, income-rank interactions and path statistics, a short list of predictive terms is itself a useful result. A binomial elastic net, available in `glmnet`, can vary continuously from ridge to lasso. Sparse selection is easiest to interpret in a dictionary with named terms. Once a basis is orthonormal, rotating its axes leaves the ridge penalty unchanged; the lasso penalty depends on the chosen axes. To compare penalties, reuse the same swap contrasts, training scales and zero-intercept specification. Choose the mixing weight and penalty strength on training maps, keeping swaps from each map together and blocking by city when the target is transfer to new cities. Freeze that choice across the comparison series and assess both held-out bits and the stability of the selected terms across independent maps. The examples below use fixed ridge throughout; the penalty comparison is a proposed sensitivity analysis. [Friedman, Hastie and Tibshirani (2010)](https://www.jstatsoft.org/article/view/v033i01/0)
+
+```{r}
+diagnostics <- function(m) {
+  cell <- 1L + floor(4 * (m$x + 0.5)) + 4L * floor(4 * (m$y + 0.5))
+  tab <- table(factor(cell, levels = 1:16), m$r > 0.5)
+  shares <- sweep(tab, 2, colSums(tab), "/")
+  cumulative <- cumsum(sort(rowSums(tab), decreasing = TRUE))
+  # Equal weight per upper-half resident, then equal weight on seven neighbors.
+  d <- as.matrix(dist(m[c("x", "y")]))
+  diag(d) <- Inf
+  upper <- m$r > 0.5
+  seven <- apply(d, 1, function(v) order(v)[1:7])
+  density_rank <- (rank(-d[cbind(seven[7, ], seq_len(nrow(m)))]) - 0.5) /
+    nrow(m)
+  neighbor_rank <- matrix(m$r[seven], nrow = 7)
+  gap2 <- colMeans(sweep(neighbor_rank, 2, m$r)^2)
+  # Average squared gap between uniformly sampled distinct residents is 2*var(r).
+  c(
+    outward = cor(m$r, sqrt(m$x^2 + m$y^2)),
+    exposure = mean(neighbor_rank[, upper, drop = FALSE] <= 0.5),
+    clustering = 1 - mean(gap2) / (2 * var(m$r)),
+    dissimilarity = sum(abs(shares[, 1] - shares[, 2])) / 2,
+    relative_density = mean(density_rank[upper]) - mean(density_rank[!upper]),
+    land_half = unname(which(cumulative >= nrow(m) / 2)[1]) / 16
+  )
+}
+```
+
+```{r}
+ridge <- function(x, y, offset = rep(0, length(y)), penalty = 0.04) {
+  fn <- function(b) {
+    eta <- offset + drop(x %*% b)
+    mean(pmax(eta, 0) + log1p(exp(-abs(eta))) - y * eta) +
+      penalty * sum(b^2) / 2
+  }
+  optim(numeric(ncol(x)), fn, method = "BFGS")$par
+}
+bits <- function(eta, y) {
+  u <- (1 - 2 * y) * eta
+  1 - mean(pmax(u, 0) + log1p(exp(-abs(u)))) / log(2)
+}
+```
+
+```{r}
+map_changes <- function(m, count = 110, dimension_model = FALSE) {
+  n <- nrow(m)
+  cell <- 1L + floor(4 * (m$x + 0.5)) + 4L * floor(4 * (m$y + 0.5))
+  d <- as.matrix(dist(m[c("x", "y")]))
+  diag(d) <- Inf
+  dest <- as.vector(apply(d, 1, function(v) order(v)[1:7]))
+  src <- rep(seq_len(n), each = 7)
+  if (dimension_model) {
+    radius <- sqrt(m$x^2 + m$y^2)
+    seventh <- dest[seq(7, length(dest), by = 7)]
+    density <- (rank(-d[cbind(seq_len(n), seventh)]) - 0.5) / n
+  }
+  score_map <- function(r) {
+    hi <- r > 0.5
+    upper <- tabulate(cell[hi], 16) / sum(hi)
+    lower <- tabulate(cell[!hi], 16) / sum(!hi)
+    if (dimension_model) {
+      return(c(
+        D = sum(abs(upper - lower)) / 2,
+        exposure = mean(!hi[dest[hi[src]]]),
+        clustering = 1 - mean((r[src] - r[dest])^2) / (2 * var(r)),
+        centralization = -cor(r, radius),
+        concentration = mean(density[hi]) - mean(density[!hi])
+      ))
+    }
+    tail_rank <- pmax(r - 0.75, 0)
+    c(
+      D = sum(abs(upper - lower)) / 2,
+      exposure = sum(hi[src] & !hi[dest]) / (7 * sum(hi)),
+      similarity = mean((r[src] - 0.5) * (r[dest] - 0.5)),
+      upper_tail = mean(tail_rank[src] * tail_rank[dest])
+    )
+  }
+  observed <- score_map(m$r)
+  if (dimension_model) {
+    check <- diagnostics(m)[c(
+      "dissimilarity",
+      "exposure",
+      "clustering",
+      "outward",
+      "relative_density"
+    )] *
+      c(1, 1, 1, -1, 1)
+    stopifnot(isTRUE(all.equal(unname(observed), unname(check))))
+  }
+  t(replicate(count, {
+    ij <- sample.int(n, 2)
+    alternate <- m$r
+    alternate[ij] <- rev(alternate[ij])
+    y <- sample(0:1, 1)
+    c(y = y, (2 * y - 1) * (observed - score_map(alternate)))
+  }))
+}
+```
+
+### Computing the change caused by a swap
+
+The practical advantage of this design is that the measurement work can be done once for many model fits. For each probe, store the observed-minus-swapped change in each statistic and the randomized presentation order. The resulting table supports a joint fit, a fit omitting any one index, and a range of ridge penalties. Another conditional estimator can use the same contrasts. With a fixed linear basis transformation, transforming a row of contrasts gives exactly the same result as transforming both whole-map score vectors and taking their difference.
+
+The code above is a reference implementation. It constructs the neighborhood graph and scores the observed assignment once per map. For each candidate swap it then copies the ranks and scores the alternative across the whole map. Several of the five indices admit shorter exact calculations on fixed housing:
+
+| Statistic | Work after exchanging the residents of two homes |
+|---|---|
+| Grid dissimilarity | Update the two affected cells’ contributions to the absolute share gap. A swap within one cell or income half leaves this index unchanged. |
+| Cross-group exposure and neighbor rank clustering | Recompute contributions for the union of directed edges entering or leaving either home. Count each affected edge once. The group sizes and the population variance of rank stay fixed. |
+| Affluent centralization and relative concentration | Cache each home’s radius and housing-density percentile. The rank–radius cross-product changes at two homes; its correlation denominator stays fixed. The two group density sums likewise need only those homes. |
+
+For a large simulation the relevant computational unit is therefore the **change in a vector of statistics on one fixed map**. Sparse neighborhoods make local updates attractive. Dense spatial operators can also admit short updates when their attribute terms factor into a modest number of channels. The spectral example below checks one such identity. These shortcuts assume that exchanging residents preserves the geometry and the rules defining eligible neighbors. Holding out indices or changing the regression penalty then requires no additional swaps.
+
+### What the joint fit shows in the reference cities
+
+```{r}
+dimension_names <- c(
+  "D",
+  "exposure",
+  "clustering",
+  "centralization",
+  "concentration"
+)
+location_batch <- function(i, seeds) {
+  lapply(seeds, function(seed) {
+    m <- make_city(design[i, ], 1, seed, n = 360)
+    list(map = m, swaps = map_changes(m, 200, dimension_model = TRUE))
+  })
+}
+location_train <- lapply(seq_len(nrow(design)), function(i) {
+  m <- atlas_city(i)
+  set.seed(41000 + i)
+  list(list(map = m, swaps = map_changes(m, 800, dimension_model = TRUE)))
+})
+location_test <- lapply(1:6, function(i) {
+  location_batch(i, 51000 + 100 * i + 1:4)
+})
+stack_swaps <- function(batch) do.call(rbind, lapply(batch, "[[", "swaps"))
+location_x <- lapply(location_train, stack_swaps)
+location_pool <- do.call(rbind, location_x)
+location_scale <- sqrt(colMeans(location_pool[, dimension_names]^2))
+scaled_changes <- function(p, cols) {
+  sweep(p[, cols, drop = FALSE], 2, location_scale[cols], "/")
+}
+fit_location <- function(p, cols) ridge(scaled_changes(p, cols), p[, "y"])
+local_score <- function(cases, cols, beta) {
+  mean(vapply(
+    cases,
+    function(case) {
+      p <- case$swaps
+      bits(drop(scaled_changes(p, cols) %*% beta), p[, "y"])
+    },
+    numeric(1)
+  ))
+}
+pooled_coef <- fit_location(location_pool, dimension_names)
+location_coef <- t(vapply(
+  location_x,
+  fit_location,
+  numeric(5),
+  cols = dimension_names
+))
+colnames(location_coef) <- dimension_names
+rownames(location_coef) <- design$city
+```
+
+Read the next two tables against the first row of @fig-city-atlas. The first gives the index levels on each canonical map. The second fits each city’s joint coefficients using 800 swap probes on that very map. The predictive-gain table then tests these coefficients on four independent 360-home replications per design. A positive coefficient favors the assignment with the larger index value conditional on the other changes. One coefficient unit corresponds to one pooled training root-mean-square swap change in that index on the log-odds scale. The no-intercept fits use the same scale and penalty across places.
+
+```{r}
+location_levels <- t(vapply(
+  location_train,
+  function(batch) {
+    values <- vapply(
+      batch,
+      function(case) {
+        diagnostics(case$map)[
+          c(
+            "dissimilarity",
+            "exposure",
+            "clustering",
+            "outward",
+            "relative_density"
+          )
+        ]
+      },
+      numeric(5)
+    )
+    rowMeans(values) * c(1, 1, 1, -1, 1)
+  },
+  numeric(5)
+))
+dimnames(location_levels) <- dimnames(location_coef)
+knitr::kable(
+  location_levels,
+  digits = 2,
+  caption = "Observed segregation profiles on the first-period atlas maps."
+)
+knitr::kable(
+  location_coef,
+  digits = 2,
+  caption = "Joint conditional coefficients fitted to the same atlas maps."
+)
+```
+
+How much information does a term add given the others? Refit the design-specific model five times, omitting one term in turn. On the same held-out swaps, report the full model’s bits per assignment minus the reduced model’s bits. Correlated indices can substitute for each other, so these increments measure conditional predictive value and need not sum to the full gain. The pooled column applies one common coefficient vector learned from all six designs; the local column uses the corresponding design’s own training realizations.
+
+```{r}
+location_gain <- t(vapply(
+  seq_len(nrow(design)),
+  function(i) {
+    test <- location_test[[i]]
+    full <- local_score(test, dimension_names, location_coef[i, ])
+    incremental <- vapply(
+      dimension_names,
+      function(term) {
+        cols <- setdiff(dimension_names, term)
+        full - local_score(test, cols, fit_location(location_x[[i]], cols))
+      },
+      numeric(1)
+    )
+    c(
+      pooled = local_score(test, dimension_names, pooled_coef),
+      local = full,
+      incremental
+    )
+  },
+  numeric(7)
+))
+rownames(location_gain) <- design$city
+knitr::kable(
+  location_gain,
+  digits = 3,
+  caption = "Held-out bits above chance (first two columns) and bits gained by retaining each index."
+)
+```
+
+Core and Outer illustrate the difference between levels and conditional evidence. Their observed affluent-centralization scores are `r sprintf("%.2f and %.2f", location_levels["Core","centralization"], location_levels["Outer","centralization"])`, respectively. Keeping centralization alongside the other four terms changes held-out performance by `r sprintf("%+.3f and %+.3f", location_gain["Core","centralization"], location_gain["Outer","centralization"])` bits. The first comparison describes who occupies the center in the atlas. The second asks how much knowing the change in centralization helps restore the assignment on new realizations of the same designs after the other indices have had an opportunity to explain it. Small increments can coexist with large observed differences. These results concern repeated maps of six specified mechanisms. Conditional weights reflect the choice of swaps, the other terms and regularization; uncertainty about city differences would require replication at the map or city level.
+
+## Inductive assessment from spatial configurations
+
+Now set aside the five index values. Each training map still tells us which resident occupies which home. Can we learn functions of neighbors’ positions and attributes that recover these assignments and transfer to other places? The dictionary specifies what the learner can observe. The common response and its recurring city-specific departures are estimated using assignment labels alone. Familiar dimensions re-enter later as external checks on what the learned representation retains.
+
+Keep two distinct records hidden while varying the evidence. A pair model considers how well each candidate fits individual neighbors. A nonlinear model can learn saturation or reinforcement among those neighbors. Providing their mutual distances also lets it learn that two high-rank neighbors clustered together carry different evidence from two at opposite bearings. The twelve-home example in @fig-clock-triples has identical marked pair counts at every distance in two arrangements and different marked triangles. Higher-order models earn their place by improving predictions for the *same* trials in unseen cities. Increasing the number of records hidden changes the difficulty of the task and is unnecessary for this test.
+
+### The general prediction problem
+
+Choose homes $i,j$, retain the two candidate records $a,b$ in random order, and let $V$ index the visible residents. The input includes the *labeled* submatrix $D_{VV}$, the rows $D_{iV},D_{jV}$ that locate the two targets relative to the visible residents, their separation $d_{ij}$, and the attribute records $X_V$. Knowing $D_{VV}$ alone would tell us nothing about which target to choose. Transformations of attributes can generate many comparison matrices $B^{(q)}_{kl}=\psi_q(x_k,x_l)$ on $V$. Retaining $X_V$ also preserves endpoint levels and permits comparing either candidate with any visible resident. At restricted reach, include a visibility mask so an omitted resident is distinguishable from a zero-valued attribute.
+
+Let $F_\theta(i{:}a,j{:}b\mid D,X_V)$ be any score built from these inputs. Parameterize the log odds as
+
+$$
+\ell_\theta=F_\theta(i{:}a,j{:}b\mid D,X_V)
+            -F_\theta(i{:}b,j{:}a\mid D,X_V).
+$$
+
+Exchanging candidate records then reverses the odds. Exchanging the arbitrary names of visible residents leaves the score unchanged when the same permutation is applied to every matrix. These constraints admit nonlinear functions of the entire visible configuration. For example, two candidate homes can have identical lists of focal-to-neighbor distances and ranks. Only the distances *among* those neighbors distinguish a cluster on one side of the home from an arc surrounding it. A triangle term can see that difference. A learned model might aggregate over intermediary residents $k$ when updating each pair $ij$, retaining shared endpoints before pooling. Such architectures have a basis in work on invariant learning for Euclidean point configurations. [Hordan et al.](https://arxiv.org/abs/2301.13821)
+
+```{r}
+#| label: fig-neighbor-shape
+#| fig-width: 7
+#| fig-height: 2.8
+#| fig-cap: "Illustrative visible neighborhoods. The square is the candidate home. Both high-rank residents are one unit away in each panel. Their mutual distance changes when one moves to the opposite side."
+neighbors <- data.frame(
+  layout = rep(c("Same side", "Opposite sides"), each = 2),
+  angle = c(-pi / 8, pi / 8, 0, pi)
+)
+neighbors$x <- cos(neighbors$angle)
+neighbors$y <- sin(neighbors$angle)
+ggplot(neighbors, aes(x, y)) +
+  geom_segment(aes(xend = 0, yend = 0), color = "grey65") +
+  geom_point(size = 4, color = "#0072B2") +
+  annotate("point", x = 0, y = 0, shape = 15, size = 3) +
+  facet_wrap(~layout) +
+  coord_equal(xlim = c(-1.2, 1.2), ylim = c(-0.7, 0.7)) +
+  theme_void()
+```
+
+### What graph spectra contribute
+
+Echenique and Fryer supply one benchmark for the meaning of a long-range correspondence. Starting with an interaction matrix $P$, retain the original interaction weights between members of group $g$ in $P_{gg}$. Within a connected same-group component, the leading eigenvalue describes recursive isolation. The row sums of $P_{gg}^h$ give the probability that a walk starting in the component remains in the group at each of its first $h$ steps. If $P$ comes from distances, the interpretation is conditional on the distance-to-interaction rule. This suggests comparing fitted modes against recursive isolation on held-out maps with similar one-step exposure. The group's spectral index is a substantive external criterion; the eigenvalues of the citywide geometry and the modes learned across cities answer two further questions. [Echenique and Fryer (2007)](https://academic.oup.com/qje/article-abstract/122/2/441/1942064)
+
+The graph Laplacian gives the prediction task an exact spectral special case. Build symmetric closeness weights $W$ from the complete distances, let $L=\operatorname{diag}(W\mathbf1)-W=U\Lambda U^\top$, and encode an assignment by a centered attribute vector $z$. A compatibility score $S=-z^\top Lz$ favors small attribute differences across heavily weighted pairs. Its swap log odds are a sum over harmonics: $-\sum_m\lambda_m[(u_m^\top z)^2-(u_m^\top z')^2]$. Thus a quadratic spectral score is already a particular assignment predictor. More generally, $U g(\Lambda)U^\top$ filters attribute maps at selected graph scales, and different endpoint encodings can be multiplied across channels. Duchin and colleagues show why graph degree and the spatial operator affect Moran-type segregation scores; Hammond and colleagues give localized filters and ways to apply them without a full eigendecomposition. [Duchin, Murphy and Weighill (2023)](https://doi.org/10.1137/21M1466773) · [Hammond, Vandergheynst and Gribonval](https://arxiv.org/abs/0912.3848)
+
+For prediction with masked ranks, one simple filter is $H_t=\exp(-tL)$. At target $i$, use $\sum_{k\in V}H_t(i,k)x_k/\sum_{k\in V}H_t(i,k)$. The known geometry can include both targets throughout; neither hidden rank enters this average. One can give the learner several times $t$, endpoint transforms, and interactions between local summaries. Across different graphs, a common clock convention and a check of the filter's physical reach are essential. Individual eigenvectors can change sign or rotate within tied eigenspaces. A shared filtering rule or an entire spectral band is portable in ways that the tenth eigenvector alone need not be.
+
+### Two Laplacians and a residential assignment
+
+Imagine keeping all homes fixed and exchanging their residents. The distances between homes survive every exchange. So do all pairwise income-rank distances among the residents. What changes is *which residents are close on both graphs*. This gives us a family of candidate statistics for a Butts location model, even when we have no prior account of which spatial or social scales matter.
+
+Construct one symmetric weighted graph on homes from spatial closeness and another on residents from attribute similarity. For example, give two residents with income ranks $r_i,r_j$ weight $\exp[-(r_i-r_j)^2/(2h^2)]$. For each graph form the combinatorial Laplacian defined above. Let $P$ map a vector indexed by residents into home order. Across assignments, the attribute Laplacian in home order is $P L_a P^\top$. Its eigenvalues stay fixed. Its eigenvectors move relative to those of the spatial Laplacian.
+
+Take a band $b$ of nonconstant spatial eigenvectors $u_k$ and a band $d$ of nonconstant attribute eigenvectors $v_j$. Let $E_b$ and $F_d$ be the orthogonal projections onto these bands. Their **overlap under assignment** is
+
+$$
+T_{bd}(P)=\operatorname{tr}(E_b P F_d P^\top)
+         =\sum_{k\in b}\sum_{j\in d}(u_k^\top P v_j)^2.
+$$
+
+For two low-frequency bands, this asks whether contrasts that vary gradually across similar residents also vary gradually across nearby homes. Taking whole eigenspaces makes the result invariant to eigenvector sign and to rotations within repeated eigenvalues. The trace is an unnormalized kernel alignment of two centered projection matrices. Under a uniform random assignment its expectation is exactly $d_b d_d/(n-1)$, where the two $d$’s are the band dimensions. To see why, average $P F_d P^\top$ over assignments. The average treats all homes symmetrically, annihilates the constant vector and has trace $d_d$, so it acts as $d_d/(n-1)$ on every centered direction. This gives each observed overlap a random-assignment reference conditional on its own two graphs. [Cortés, Mohri and Rostamizadeh (2012)](https://www.jmlr.org/papers/v13/cortes12a.html)
+
+Use the overlaps as whole-map statistics in a potential $S(P)=\sum_{bd}\theta_{bd}T_{bd}(P)$. A held-out swap then supplies the exact predictors $T_{bd}(P_A)-T_{bd}(P_B)$. We can learn which combinations distinguish actual assignments by pooling cities, without entering a variable called centrality or choosing a sign for clustering. The investigator still chooses the information available to the learner. For instance, reversing all income ranks preserves their similarity graph exactly. To discover *which* end of the distribution occupies dense housing, include candidate products of smooth functions of endpoint rank with functions of local housing density. Likewise, include triangle statistics if the layout among neighbors could distinguish assignments. The simulated reversal below isolates why this choice matters.
+
+For comparisons, fix the graph rules and calibrate bands or smooth filters to comparable spatial and attribute scales. The first five modes in two differently shaped cities can have different geographic reach. Even within a city, orthogonal graph modes need not give independent swap predictors. For a complete partition of the centered space, the overlaps have fixed row and column sums. The shared-basis construction below uses the covariance structure of swap contrasts across training cities to retain estimable combinations and learn recurring directions of variation. This is the step that turns within-city harmonics into coordinates for comparing places and periods.
+
+### Reading the residential assignment along a walk
+
+How far does an affluent district extend once a walk has entered it? Two cities can have the same proportion of affluent residents and the same one-step exposure while differing in what a walker encounters farther along. Let $M$ be a row-stochastic transition matrix on homes and $\mu$ the distribution of starting homes. Under assignment $s$, let $B_s(i,k)$ indicate that home $i$ contains a resident in income slice $k$. The matrix
+
+$$
+C_t(s)=B_s^\top\operatorname{diag}(\mu)M^t B_s
+$$
+
+records the joint probability of the starting and ending slices after $t$ steps. Dividing by the starting share gives conditional exposure. Smooth functions of income rank can replace slice indicators, yielding expected products of the two functions along the walk. The connection to harmonics is exact. For a reversible walk started in stationarity, expand each rank function in eigenfunctions of $M$ orthonormal under $\mu$. A mode with eigenvalue $\lambda$ contributes the product of its two expansion coefficients times $\lambda^t$ to the corresponding entry of $C_t$. Thus the walk reads the overlap of attribute and spatial patterns at successive scales. [Coifman and Lafon (2006)](https://doi.org/10.1016/j.acha.2006.04.006)
+
+The appendix illustrates the distinction between endpoint exposure and intermediate encounters by enumerating every two-step walk in two ring settlements.
+
+**Choosing the walk.** Grover and Leskovec’s node2vec learns from nodes encountered together along biased walks. Its next step depends on the preceding home as well as the current one. We could use the same sampling principle to ask whether retracing a path or moving beyond the previous home’s immediate neighborhood reveals more about the assignment. The second-order walk is Markov on ordered pairs of consecutive homes, so the preceding calculation can be performed on those pairs and then summarized by resident attributes. A detail matters for complete distance matrices: with a positive edge between every pair of homes, every possible onward home is already adjacent to the previous home. The node2vec outward bias then loses its distinction. A common geographic cutoff or neighbor rule supplies a meaningful adjacency if that distinction is wanted. Record physical displacement alongside step count when comparing cities. [Grover and Leskovec (2016)](https://arxiv.org/abs/1607.00653)
+
+**Choosing the weights.** Gallagher and colleagues show how changing the representation of weighted edges affects the separation of communities in adjacency spectral embeddings under a weighted block model. A housing graph built deterministically from distances has a different sampling model. Their comparison suggests an experiment here: evaluate a binary neighbor graph and a distance-decaying graph on identical held-out swaps, with equal starting weight per household in both. Select the rule on training cities and carry it forward to new cities and years. Starting in proportion to weighted degree would answer an additional question by giving dense neighborhoods more influence at the outset. [Gallagher et al. (2024)](https://doi.org/10.1080/01621459.2023.2225239)
+
+**Comparing cities without matching homes.** Srinivasan and Ribeiro establish, within their framework, an equivalence in expressive power between positional embeddings and structural representations. This leaves an important practical choice of what to compare. Raw coordinates from separate fits can rotate. The probability of encountering an affluent–poor–affluent sequence under a specified walk has the same interpretation in every city and is invariant to renumbering its homes. We propose learning combinations of such assignment contrasts on pooled training cities, freezing them, then testing which recur elsewhere. A positional embedding can also contribute through a score invariant to its coordinate ambiguities. Transfer to unseen cities is assessed by withholding whole cities. [Srinivasan and Ribeiro (2020)](https://arxiv.org/abs/1910.00452)
+
+### Holding both graphs fixed and changing the assignment
+
+Take the simulated Core city and measure overlap between its lowest spatial and income-rank bands. The three columns below use exactly the same homes and residents. One randomization breaks the observed correspondence. A full reversal gives the highest-ranked resident the lowest-ranked resident's home, and so on.
+
+```{r}
+low_modes <- function(distance, reach, size = 5L) {
+  w <- exp(-0.5 * (distance / reach)^2)
+  diag(w) <- 0
+  e <- eigen(diag(rowSums(w)) - w, symmetric = TRUE)
+  positive <- which(e$values > 1e-10 * max(e$values))
+  cutoff <- sort(e$values[positive])[size]
+  e$vectors[, positive[e$values[positive] <= cutoff + 1e-10], drop = FALSE]
+}
+core <- atlas_city(1)
+r <- core$r
+u <- low_modes(as.matrix(dist(cbind(core$x, core$y))), 0.1)
+rank_distance <- abs(outer(r, r, "-"))
+v <- low_modes(rank_distance, 0.1)
+set.seed(9742)
+assignments <- list(
+  Core = seq_along(r),
+  Shuffled = sample.int(length(r)),
+  Reversed = order(r)[rank(-r)]
+)
+overlap <- vapply(
+  assignments,
+  function(p) {
+    sum(crossprod(u, v[p, , drop = FALSE])^2)
+  },
+  numeric(1)
+)
+null_overlap <- ncol(u) * ncol(v) / (length(r) - 1)
+stopifnot(abs(overlap["Core"] - overlap["Reversed"]) < 1e-8)
+knitr::kable(as.data.frame(as.list(overlap)), digits = 3)
+```
+
+The overlap also illustrates an exact update for a dense spatial statistic. Let $U$ contain the retained spatial modes and $V$ the attribute modes in current home order. Cache $C=U^\top V$. Swapping residents at $i$ and $j$ adds the outer product $(U_i-U_j)(V_j-V_i)^\top$ to $C$, where each subscript denotes a row written as a column vector. The overlap is the sum of squares of the entries of $C$. With $a$ spatial and $b$ attribute modes, scoring one alternative takes $O(ab)$ arithmetic after constructing the bases and cache. This is especially simple for our independent probes, which all start from the same observed assignment. The following check compares the shortcut with complete rescoring on the canonical Core map.
+
+```{r}
+cached_overlap <- crossprod(u, v)
+set.seed(9743)
+overlap_error <- replicate(100, {
+  pair <- sample.int(nrow(v), 2)
+  i <- pair[1]
+  j <- pair[2]
+  update <- outer(u[i, ] - u[j, ], v[j, ] - v[i, ])
+  swapped <- v
+  swapped[pair, ] <- v[rev(pair), ]
+  abs(sum((cached_overlap + update)^2) - sum(crossprod(u, swapped)^2))
+})
+stopifnot(max(overlap_error) < 1e-10)
+```
+
+All 100 changes agreed to within $10^{-10}$. Feature sensitivity remains a separate empirical question: a quickly computed change contributes to the comparison only if the feature distinguishes arrangements of interest.
+
+```{r}
+#| label: fig-overlap-assignments
+#| fig-width: 8
+#| fig-height: 3
+#| fig-cap: "The three assignments in the overlap calculation. Every home stays in place. Reversal exchanges the income tails, whereas shuffling disperses the ranks across the footprint."
+rank_panel <- function(x, y, r, panel) data.frame(x, y, r, panel)
+rank_map <- function(points, columns) {
+  points$panel <- factor(points$panel, levels = unique(points$panel))
+  ggplot(points, aes(x, y, color = r)) +
+    geom_point(size = 1.4) +
+    facet_wrap(~panel, ncol = columns) +
+    coord_equal() +
+    scale_color_viridis_c(name = "Income rank", limits = c(0, 1)) +
+    theme_void() +
+    theme(legend.position = "bottom")
+}
+rank_map(
+  do.call(
+    rbind,
+    lapply(names(assignments), function(nm) {
+      rank_panel(core$x, core$y, r[assignments[[nm]]], nm)
+    })
+  ),
+  3
+)
+```
+
+The exact mean across random assignments is `r round(null_overlap, 3)`. The original and reversed cities have identical overlaps in every band because reversal preserves every pairwise rank distance. A signed rank-by-density statistic would reverse sign if the rank channel were centered at the median. Both types of measurement can enter the same assignment task. This small example checks the overlap statistic directly. The cross-city fits below use the explicit configuration features listed there.
+
+### A shared orthonormal basis for comparing cities
+
+Write $q$ for a probe comprising both homes, the candidate records in randomized presentation order, and visible context. All models must reverse the sign of their log odds when the two candidates exchange order. Fit a shared log-odds function $\ell_0$ across training cities. Give each city equal total training weight if the target is the typical city. Fit the systematic residuals in a *shared* basis,
+
+$$
+\ell_c(q)=\ell_0(q)+\sum_{m=1}^K z_{cm} h_m(q).
+$$
+
+A mode $h_m$ is a recurring way that assignment rules differ. A city's signed loading $z_{cm}$ specifies the direction and magnitude of that departure. Keep the common rule: sorting that occurs everywhere may make assignments highly predictable but explain very little between-city variation. To identify the mean and departures, one can fit a pooled rule and center preliminary city corrections into it. Shrink the remaining loadings, especially for small cities and rare attributes.
+
+What makes this representation spectral? A graph Laplacian supplies spatial harmonics *within* a city. Here the object to decompose *across* cities is each city's assignment response on a common set of probes. Let $Q$ give each training city equal weight and write $\langle f,g\rangle_Q=\mathbb E_Q[f(q)g(q)]$. Choose functions $h_m$ with $\langle h_m,h_k\rangle_Q=1$ for $m=k$ and zero otherwise. For a fitted response in their span, its signed coefficient is $z_{cm}=\langle\ell_c-\ell_0,h_m\rangle_Q$. This is analogous to resolving a signal into Fourier coefficients. Here each basis function describes a recurring *configuration contrast*: it may respond to a distance band, to which income ranks meet there, or to how their neighbors are arranged. A city's spectrum is the ordered set of its coefficients. Squaring them gives the size of its departures, while retaining the signs distinguishes opposite directions of sorting.
+
+There is an exact bridge back to a location model. Suppose its candidate whole-map statistics form a vector $T(s)$, and a swap probe supplies $v(q)=T(s_A)-T(s_B)$. Set $G=\mathbb E_Q[vv^\top]$. On the directions with positive eigenvalues, choose coefficient vectors $b_m$ such that $b_m^\top G b_k=\mathbf1_{m=k}$. Then $h_m(q)=b_m^\top v(q)$ are orthonormal response functions, and each is itself the change in a whole-map statistic $H_m(s)=b_m^\top T(s)$. The same learned direction can therefore describe differences between cities and enter an exponential-family generator. A statistic constant under the permitted swaps has zero norm here; residential swaps alone cannot identify its weight. For flexible predictors defined on local probes, the orthonormal decomposition still makes sense, while lifting a mode to a whole-map statistic requires the consistency condition discussed in the generative section.
+
+Then within the retained model,
+
+$$
+\sum_m(z_{cm}-z_{dm})^2=\mathbb E_Q[(\ell_c(q)-\ell_d(q))^2].
+$$
+
+This gives distance between cities a meaning: mean squared disagreement about identical assignments. The learned spectrum can include spatial frequency, direction of social sorting, or a dependence on neighborhood shape. Order modes by between-city variation, fix signs for display, and interpret a near-tied block of modes as a subspace. Freeze the reference, transformations, and modes before scoring new places or years. Inference on shared probes needs common support; report how much of each city's observed configuration distribution falls outside it.
+
+On the city's *own* held-out probes define the common-rule gain as $1+\overline{\log_2 P_0(\text{correct order})}$ and the adaptation gain as $\overline{\log_2 P_c(\text{correct order})-\log_2 P_0(\text{correct order})}$. A negative gain is possible. Together these gains measure predictive performance against a fair guess in bits per assignment. A city’s actual probes reflect how often particular neighborhoods occur. The signed spectrum compares responses on common probes. Both are needed to distinguish a rare but strongly diagnostic configuration from one experienced across much of a city.
+
+There is a population interpretation for the gain from revealing additional context. Let $Y$ be the correct ordering, $C$ the information already supplied, and $R$ an additional observation, such as the distances among visible neighbors. For optimal probability predictions, the expected reduction in log loss, in bits, is
+
+$$
+H(Y\mid C)-H(Y\mid C,R)=I(Y;R\mid C).
+$$
+
+Thus we can ask the same scientific question in every city: how much does knowing the shape of the neighborhood reveal once we know the ranks and distances of individual neighbors? If the learner already receives the entire distance matrix, a new transformation of that matrix adds no observation. A gain in that case tells us how much better the fitted model extracts information already present. Both comparisons are useful, and they support different claims. High predictability can also arise from alternating high- and low-rank homes with unusually high cross-rank exposure. The signed response to the configuration and the exposure it produces give the bits their residential meaning.
+
+Repeated observations of a city also give the Laplacian a second role. Yrjänäinen and Magnusson use a graph prior to share information across related word embeddings, including embeddings indexed by time. An adaptation here would connect successive observations of the same city and penalize $\sum_{(u,v)}w_{uv}\|z_u-z_v\|^2$, where $z_u$ is the city's vector of loadings in the frozen common basis at occasion $u$. This graph connects *observations of cities*. The housing graph still determines what a resident encounters. Temporal pooling could stabilize sparsely observed years but also attenuate abrupt residential change. Comparing the pooled and unpooled fits on held-out periods, including a simulated abrupt reversal, would quantify that trade-off. This is a proposed extension to the fits below. [Yrjänäinen and Magnusson (2022)](https://arxiv.org/abs/2204.01846)
+
+### What remains comparable when cities differ in predictability?
+
+The response is binary even when the residents' attributes are continuous. In a latent-choice interpretation, write the probability of assigning records in order A as $p_c(q)=\operatorname{logit}^{-1}(v_c(q)/\sigma_c)$. Here $v_c$ is the systematic advantage of A and $\sigma_c$ the scale of unobserved variation. Replacing both by $k_c v_c$ and $k_c\sigma_c$, for any positive $k_c$, leaves every assignment probability unchanged. Neither a large sample of swaps nor orthonormal predictors identify the two quantities separately. City coefficients on a fixed basis can describe the odds of observed sorting; interpreting a larger coefficient as a stronger underlying household preference requires additional identifying information. Integrating out predictors in a nonlinear model can also change the shape of the conditional response. A single scale factor need not explain such changes. [Mood (2010)](https://doi.org/10.1093/esr/jcp006)
+
+For example, consider the same probe favoring a high-income household at a centrally located home. A latent advantage of one with a noise scale of one gives a probability of 0.73. The same advantage with noise scale two gives 0.62, exactly as would an advantage of one half with noise scale one. Across comparable probes the observed assignments can distinguish 0.73 from 0.62. They cannot distinguish the two explanations for 0.62. The distinction matters for descriptive measurement too: a more predictable assignment on this probe does not establish a higher citywide centralization index.
+
+A practical **scale-only benchmark** is $\ell_c(q)=\alpha_c\ell_0(q)$ with $\alpha_c\geq 0$. Calibrate this single multiplier on separate trials in each city, freeze it, and compare its held-out log score with that of the common rule and the residual-mode model on identical trials. If this multiplier absorbs the gain, the evidence supports a change in response sharpness. Evidence of a different pattern requires gains beyond that benchmark or a reproducible change in relative responses across probes. Under pure positive rescaling, the normalized full log-odds function $\ell_c/\|\ell_c\|_Q$ retains its direction whenever its norm is appreciably above zero. Normalizing the *residual* after subtracting the common rule would answer a different question. Collinearity with the common rule is observationally diagnostic of proportional response functions and cannot by itself identify a source of latent noise.
+
+For level comparisons, report calibrated probabilities on specified common probes and held-out bits relative to the same fair-assignment baseline. Also report performance on each city's natural probe mix and its overlap with the common support. Predictability depends on which residents are visible, their attributes' resolution and how probes are sampled. Match those conditions, evaluate calibration across cities, and block evaluation by place or period. For a substantive claim such as “affluent centralization is higher in A,” validate the predicted difference against the independently measured spatial quantity or score the complete observed maps directly. Estimated response loadings, sharpness and spatial benchmarks are three distinct outputs. The simulations below evaluate transfer of loadings and recovery of benchmarks; a scale-only comparator should accompany empirical claims about distinct patterns.
+
+### Learning and testing the common task
+
+Each trial draws two homes uniformly without replacement, hides their ranks and presents the two ranks in random order. The features contrast the fit of those two assignments. We include the candidate rank difference times a site’s mean distance to the housing population and times its visible neighbors’ mean rank at two reaches. A fourth feature weights the product of two centered neighbor ranks by their mutual proximity. This introduces a triangle channel: neighbors of one home can jointly support an assignment when they lie close to one another. All candidate homes use the same seven-neighbor rule in that channel. These deliberately small feature sets allow exact inspection. A richer encoder can replace them while keeping the probes, scoring rule, and data splits fixed.
+
+```{r}
+trials <- function(
+  m,
+  count = 110,
+  include_heat = FALSE,
+  residual_channels = FALSE
+) {
+  d <- as.matrix(dist(m[c("x", "y")]))
+  w <- exp(-0.5 * (d / 0.12)^2)
+  central <- rowMeans(d)
+  if (include_heat) {
+    edges <- w
+    diag(edges) <- 0
+    edges <- edges / mean(rowSums(edges))
+    eig <- eigen(diag(rowSums(edges)) - edges, symmetric = TRUE)
+    heat <- lapply(c(0.5, 2), function(time) {
+      tcrossprod(
+        sweep(eig$vectors, 2, exp(-time * pmax(0, eig$values)), "*"),
+        eig$vectors
+      )
+    })
+  }
+  t(replicate(count, {
+    ij <- sample.int(nrow(m), 2)
+    visible <- setdiff(seq_len(nrow(m)), ij)
+    local <- vapply(
+      ij,
+      function(i) {
+        ids <- visible[order(d[i, visible])]
+        close <- ids[1:7]
+        pair <- upper.tri(w[close, close])
+        tri <- mean((tcrossprod(m$r[close] - 0.5) * w[close, close])[pair])
+        channels <- c(central[i], mean(m$r[close]), mean(m$r[ids[8:28]]), tri)
+        if (include_heat) {
+          filtered <- vapply(
+            heat,
+            function(h) {
+              weighted.mean(m$r[visible], h[i, visible])
+            },
+            numeric(1)
+          )
+          channels <- c(channels, filtered)
+        }
+        if (residual_channels) {
+          dist_v <- d[i, visible]
+          marks <- m$r[visible]
+          inner <- exp(-0.5 * (dist_v / 0.035)^2)
+          shell <- exp(-0.5 * ((dist_v - 0.18) / 0.045)^2)
+          near_rank <- weighted.mean(marks, inner)
+          shell_rank <- weighted.mean(marks, shell)
+          channels <- c(
+            channels,
+            near_rank,
+            shell_rank,
+            weighted.mean(pmax(marks - 0.75, 0), inner),
+            (near_rank - 0.5) * (shell_rank - 0.5)
+          )
+        }
+        channels
+      },
+      numeric(4 + 2 * include_heat + 4 * residual_channels)
+    )
+    correct <- sample(0:1, 1)
+    gap <- diff(rev(m$r[ij])) * (2 * correct - 1)
+    contrast <- gap * (local[, 1] - local[, 2])
+    if (residual_channels) {
+      tail_col <- length(contrast) - 1
+      tail_gap <- diff(rev(pmax(m$r[ij] - 0.75, 0))) * (2 * correct - 1)
+      contrast[tail_col] <- tail_gap * (local[tail_col, 1] - local[tail_col, 2])
+    }
+    c(y = correct, contrast)
+  }))
+}
+batch <- function(d, t, seed) {
+  m <- make_city(d, t, seed)
+  list(probe = trials(m), benchmark = diagnostics(m))
+}
+```
+
+Training contexts are 32 independent simulated cities with parameters sampled from a continuum. The six display cities and their two periods are external cases. For each external city-period we estimate its loadings and measure its benchmark indices on the exact panel in @fig-city-atlas. Predictive bits evaluate transfer to an independent 360-home realization of that design. This is a deliberately clean simulation analogue of spatially separated calibration and evaluation samples. The latter would require buffers and restrictions on which residents can appear as neighbors. We pair seeds across periods for each use, but calibration and testing use disjoint seeds. Period labels and benchmark indices are absent from training.
+
+```{r}
+set.seed(803)
+training_design <- data.frame(
+  cycles = sample(1:3, 32, TRUE),
+  center_agent = runif(32, 0, 5),
+  center_home = runif(32, 0, 3),
+  home_noise = runif(32, 0.3, 4),
+  noise = runif(32, 0.2, 2),
+  resource_coef = sample(c(-1, 1), 32, TRUE)
+)
+training <- lapply(1:32, function(i) batch(training_design[i, ], 1, 1000 + i))
+pooled <- do.call(rbind, lapply(training, "[[", "probe"))
+all_x <- pooled[, -1]
+# Whiten on the common training probes. No intercept preserves swap antisymmetry.
+root <- chol(crossprod(all_x) / nrow(all_x))
+features <- function(probe) probe[, -1, drop = FALSE] %*% solve(root)
+x <- features(pooled)
+common <- ridge(x, pooled[, 1])
+changes <- t(vapply(
+  training,
+  function(s) {
+    xx <- features(s$probe)
+    ridge(xx, s$probe[, 1], drop(xx %*% common))
+  },
+  numeric(ncol(x))
+))
+base <- common + colMeans(changes)
+modes <- svd(scale(changes, scale = FALSE))$v[, 1:2, drop = FALSE]
+# Orient the largest coefficient in each whitened mode positively for display.
+modes <- sweep(
+  modes,
+  2,
+  apply(modes, 2, function(v) sign(v[which.max(abs(v))])),
+  "*"
+)
+stopifnot(max(abs(crossprod(x %*% modes) / nrow(x) - diag(2))) < 1e-8)
+cases <- expand.grid(i = seq_len(nrow(design)), t = 1:2)
+run_case <- function(i, t) {
+  m <- atlas_city(i, t)
+  set.seed(2000 + i)
+  cal <- list(probe = trials(m), benchmark = diagnostics(m))
+  test <- list(probe = trials(make_city(design[i, ], t, 3000 + i, n = nrow(m))))
+  xc <- features(cal$probe)
+  xt <- features(test$probe)
+  z <- ridge(xc %*% modes, cal$probe[, 1], drop(xc %*% base))
+  eta <- drop(xt %*% base)
+  common_bits <- bits(eta, test$probe[, 1])
+  adapted <- bits(eta + drop(xt %*% modes %*% z), test$probe[, 1])
+  # Compare nested calibrations; penalize departures from scale one and zero loadings.
+  core_cal <- drop(xc %*% base)
+  fit_adjustment <- function(with_modes) {
+    columns <- matrix(core_cal, ncol = 1)
+    if (with_modes) {
+      columns <- cbind(columns, xc %*% modes)
+    }
+    loss <- function(b) {
+      u <- (1 - 2 * cal$probe[, 1]) * (core_cal + drop(columns %*% b))
+      mean(pmax(u, 0) + log1p(exp(-abs(u)))) + 0.02 * sum(b^2)
+    }
+    optim(
+      numeric(ncol(columns)),
+      loss,
+      method = "L-BFGS-B",
+      lower = c(-1, rep(-Inf, ncol(columns) - 1))
+    )$par
+  }
+  sharp <- 1 + fit_adjustment(FALSE)[1]
+  joint <- fit_adjustment(TRUE)
+  scale_bits <- bits(sharp * eta, test$probe[, 1])
+  joint_bits <- bits(
+    (1 + joint[1]) * eta + drop(xt %*% modes %*% joint[-1]),
+    test$probe[, 1]
+  )
+  c(
+    scale_factor = sharp,
+    scale_gain = scale_bits - common_bits,
+    beyond_scale = joint_bits - scale_bits,
+    common_bits = common_bits,
+    added_bits = adapted - common_bits,
+    mode1 = z[1],
+    mode2 = z[2],
+    cal$benchmark
+  )
+}
+results <- cbind(cases, t(mapply(run_case, cases$i, cases$t)))
+results$city <- design$city[results$i]
+knitr::kable(
+  results[c(
+    "city",
+    "t",
+    "common_bits",
+    "added_bits",
+    "outward",
+    "dissimilarity",
+    "land_half"
+  )],
+  digits = 2,
+  col.names = c(
+    "City",
+    "Period",
+    "Common bits",
+    "Added bits",
+    "Outward",
+    "Grid D",
+    "Half-population area share"
+  )
+)
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 4.6
+#| fig-cap: "Each city's period 1 loading (circle) and period 2 loading (triangle) on the same two modes. Connecting segments show within-design change. Both axes have the same unit: log odds on the common probe distribution."
+ggplot(results, aes(mode1, mode2, color = city)) +
+  geom_hline(yintercept = 0, color = "grey85") +
+  geom_vline(xintercept = 0, color = "grey85") +
+  geom_path(aes(group = city)) +
+  geom_point(aes(shape = factor(t)), size = 3) +
+  coord_equal() +
+  theme_minimal() +
+  labs(
+    x = "Residual mode 1",
+    y = "Residual mode 2",
+    color = "Simulated city",
+    shape = "Period"
+  )
+```
+
+The **number** of modes and the penalty were fixed for this demonstration. We specified the elementary feature dictionary in advance and learned its combinations from the cities. Learning the elementary functions themselves would extend this experiment. The reference is the equally weighted training trials. Regularized logistic fits learn the pooled response and preliminary city corrections; an SVD of their centered coefficients in the whitened feature system learns the two shared modes. External calibration estimates only two numbers. The benchmark columns and mode plot describe the atlas panels themselves; the bits columns describe transfer. In period 1 the Core and Outer cities have outward gradients of `r round(results$outward[1],2)` and `r round(results$outward[2],2)`. Their first-mode loadings are `r round(results$mode1[1],2)` and `r round(results$mode1[2],2)`, respectively. The Pockets city gives a common-rule gain of `r round(results$common_bits[3],2)` bits. Weak performance there invites testing finer neighborhood reaches: a pattern visible on a map can escape a model whose shortest window averages across its boundaries. These twelve rows are illustrative points rather than precise estimates of period change.
+
+The nested calibration check asks how much of the apparent city difference can be absorbed by multiplying the common log odds by a single positive or zero factor. Both alternatives use the same calibration realization and penalty for the scale adjustment. The larger one can also adjust the two signed modes. Each entry below is a mean over the two independently scored period-specific fits for that design; paired periods share simulation seeds. With only two periods per design the gains illustrate the comparison and carry substantial sampling uncertainty.
+
+```{r}
+scale_check <- aggregate(
+  results[c("scale_factor", "scale_gain", "beyond_scale")],
+  list(city = results$city),
+  mean
+)
+knitr::kable(
+  scale_check,
+  digits = 3,
+  row.names = FALSE,
+  col.names = c(
+    "City",
+    "Scale multiplier",
+    "Bits gained from scale",
+    "Further bits from two modes"
+  )
+)
+```
+
+### How rich does the common function family need to be?
+
+The following comparison fits three nested pooled predictors on exactly the same randomized assignments. Start with the site's position in the footprint and two rank windows. Add two masked heat-filter channels computed from the full distances. Then add the triangle channel. All models use training-only whitening and the same ridge penalty; there is no city-specific adaptation in this comparison. Normalizing the graph to mean weighted degree one gives a stationary traveler one expected jump per unit time. A filter may span different physical distances in sparse and dense parts of the map.
+
+```{r}
+operator_trials <- function(d, period, seed) {
+  m <- make_city(d, period, seed)
+  trials(m, include_heat = TRUE)
+}
+op_train <- do.call(
+  rbind,
+  lapply(1:32, function(i) {
+    operator_trials(training_design[i, ], 1, 1000 + i)
+  })
+)
+op_tests <- lapply(seq_len(nrow(cases)), function(row) {
+  i <- cases$i[row]
+  set.seed(3000 + i)
+  trials(atlas_city(i, cases$t[row]), include_heat = TRUE)
+})
+# The added channels are deterministic functions of the same masked trials.
+stopifnot(isTRUE(all.equal(unname(op_train[, 1:5]), unname(pooled))))
+families <- list(Windows = 2:4, Heat = c(2:4, 6:7), Triangle = 2:7)
+operator_bits <- sapply(families, function(cols) {
+  raw <- op_train[, cols, drop = FALSE]
+  transform <- solve(chol(crossprod(raw) / nrow(raw)))
+  beta <- ridge(raw %*% transform, op_train[, 1])
+  vapply(
+    op_tests,
+    function(test) {
+      eta <- drop(test[, cols, drop = FALSE] %*% transform %*% beta)
+      bits(eta, test[, 1])
+    },
+    numeric(1)
+  )
+})
+knitr::kable(
+  data.frame(
+    city = design$city,
+    baseline_bits = tapply(operator_bits[, "Windows"], cases$i, mean),
+    added_heat = tapply(
+      operator_bits[, "Heat"] - operator_bits[, "Windows"],
+      cases$i,
+      mean
+    ),
+    added_triangle = tapply(
+      operator_bits[, "Triangle"] - operator_bits[, "Heat"],
+      cases$i,
+      mean
+    )
+  ),
+  digits = 3,
+  row.names = FALSE,
+  col.names = c(
+    "Simulated city",
+    "Window-model bits",
+    "Gain adding heat",
+    "Further gain adding triangles"
+  )
+)
+```
+
+The equally weighted mean incremental gains in these simulated tests are `r round(mean(operator_bits[,"Heat"] - operator_bits[,"Windows"]),3)` bits for the heat channels and `r round(mean(operator_bits[,"Triangle"] - operator_bits[,"Heat"]),3)` bits for the triangle channel. The city rows matter because a small pooled gain can conceal opposite effects in different patterns. The experiment evaluates two specific filters and one triangle summary. More flexible versions could change the ordering. Choosing the family or its tuning parameters from this table would turn these cities into validation cases and require a fresh final test set.
+
+**Select the representation and its compression separately.** First compare pairwise features, masked graph filters, and shared-endpoint interactions by their incremental held-out bits and calibration, using identical probes. A demanding diagnostic is whether the learner distinguishes arrangements known to share all two-resident statistics. Next evaluate how well a low-rank decomposition of the fitted response functions on a common probe distribution approximates their predictions. Select the number of modes using held-out cities and spatial blocks, and check stability of the retained subspace across resamples. A model can predict well while compressing poorly, or identify a stable, rare configuration with little effect on average bits. Prespecify important probe strata and examine performance there as well as overall. A defensible stopping rule is the smallest family and mode count that meet prespecified tolerances for predictive loss, retain the distinctions of interest, and transfer to new place-periods. A theoretical capacity to distinguish every configuration supplies an upper bound on ambition; empirical comparisons establish how much capacity the measurement series needs.
+
+### A dictionary for common patterns and residual discovery
+
+Take a visible neighbor with rank $r_j$ at distance $d_{ij}$ from home $i$. Choose a function $K_h$ of distance and a function $b_v$ of neighbor rank. Define a channel and a candidate compatibility by
+
+$$
+m_{hv}(i)=\frac{\sum_{j\in V} K_h(d_{ij}) b_v(r_j)}{\sum_{j\in V} K_h(d_{ij})},
+\qquad A_{uhv}(a,i)=b_u(a)m_{hv}(i).
+$$
+
+For two homes the log-odds feature is exactly $[b_u(a)-b_u(b)][m_{hv}(i)-m_{hv}(i')]$. This formula gives a concrete family of elementary detectors. A narrow Gaussian kernel and $b_u(r)=b_v(r)=r$ detect matching on rank at short distances. A distance shell and an upper-tail spline for $b_v$ detect affluent neighbors at a particular remove. Choosing distinct candidate and neighbor functions allows a middle-ranked household to be favored near high-ranked neighbors. For categorical variables use indicator contrasts; for several attributes allow the candidate and neighbor transforms to use different columns. Using both the weighted mean and its denominator can distinguish composition from the number of available neighbors. A sliding kernel on a uniform grid is a convolution. On irregular homes this normalized sum is more precisely a kernel average. A graph filter provides another choice of neighborhood weights.
+
+Tensor products give two concrete extensions. To detect simultaneous exposure at two reaches, include $b_u(a)m_{hv}(i)m_{kw}(i)$. To distinguish a compact pocket from an arc, sum over distinct visible neighbors $j,k$ terms proportional to $K_h(d_{ij})K_k(d_{ik})K_l(d_{jk})b_v(r_j)b_w(r_k)$, normalize by the corresponding total weight, and multiply by a candidate transform. Sum over ordered neighbors or explicitly symmetrize. Moving the peaks of these three kernels scans triangle shapes and sizes. Smooth splines for distances and ranks are a systematic approximation on bounded domains; their tensor products can approximate continuous pair or triangle functions there. Order is a separate choice. Arbitrarily many pair functions cannot recover a missing triangle. Pooling first and applying a nonlinear function afterward is appropriate only when the pooled channels preserve the distinctions of interest.
+
+**Core comparison.** Freeze the core channels and their coefficients. For actual performance on common support, score labeled trials from each city matched or reweighted to the same probe distribution $Q$. This estimates city-specific conditional prediction loss integrated over $Q$. Feeding the same unlabeled probes to all fitted models instead measures disagreement in predictions. Both differ from loss on the city's naturally occurring mix of neighborhoods. When a probe has little or no support in a city, report overlap separately; enlarging the dictionary cannot create the missing observations.
+
+**Residual discovery.** Keep the core log odds as an offset. For a proposed swap feature $v(q)$, the first-order signal for a correction is the mean of $(y-p_0(q))v(q)$, where $y$ indicates the correct order. This asks exactly what the core systematically gets wrong. Estimate these associations by city; a common signed association across a subset can be lost when pooled with cities showing the opposite association. Fit a small shared correction on a discovery subset, then freeze its shape and apply it to *all* cities. Compare (i) the frozen correction at the same strength everywhere and (ii) the same correction with a single shrunken local loading estimated on separate calibration cases. Orthogonalizing a candidate against existing feature columns on training probes helps interpret it as a new direction. If cities mainly need to recalibrate an old direction, fit that simpler correction as its own comparator.
+
+### Does a correction discovered in difficult cases transfer?
+
+The panels in @fig-city-atlas show both periods of all six external designs used in the transfer table below.
+
+Here the core uses footprint position and the two rank windows. We use 32 simulated training mechanisms as before. Score the frozen core on new realizations of these mechanisms, select the lowest-scoring third (rounded up), and fit one shared correction on yet another realization of each selected mechanism. The new basis contains a short-distance kernel, a broader shell, an upper-tail interaction, and a product between scales. We project these candidate columns off the core on the full training probes, then use a ridge fit with the core as offset. All six external designs and both periods are revisited, including the easy ones. The table reports natural-probe performance, since the finite designs supply no exact matching of full neighborhoods across cities.
+
+```{r}
+extended <- function(d, period, seed) {
+  trials(make_city(d, period, seed), residual_channels = TRUE)
+}
+train_cases <- function(seed) {
+  lapply(1:32, function(i) {
+    extended(training_design[i, ], 1, seed + i)
+  })
+}
+discovery <- do.call(rbind, train_cases(1000))
+core_cols <- 2:4
+new_cols <- 6:9
+standardizer <- solve(chol(crossprod(discovery[, core_cols]) / nrow(discovery)))
+core_x <- function(p) p[, core_cols] %*% standardizer
+core_beta <- ridge(core_x(discovery), discovery[, 1])
+offset <- function(p) drop(core_x(p) %*% core_beta)
+projection <- qr.solve(core_x(discovery), discovery[, new_cols])
+resid_x <- function(p) p[, new_cols] - core_x(p) %*% projection
+new_scale <- sqrt(colMeans(resid_x(discovery)^2))
+new_x <- function(p) sweep(resid_x(p), 2, new_scale, "/")
+screen <- vapply(
+  train_cases(5000),
+  function(p) bits(offset(p), p[, 1]),
+  numeric(1)
+)
+selected <- head(order(screen), ceiling(length(screen) / 3))
+learn <- do.call(rbind, train_cases(6000)[selected])
+delta <- ridge(new_x(learn), learn[, 1], offset(learn))
+new_axis <- function(p) drop(new_x(p) %*% delta)
+evaluate <- function(i, t) {
+  cal <- extended(design[i, ], t, 7000 + i)
+  set.seed(8000 + i)
+  test <- trials(atlas_city(i, t), residual_channels = TRUE)
+  strength <- ridge(matrix(new_axis(cal)), cal[, 1], offset(cal))
+  base_bits <- bits(offset(test), test[, 1])
+  gain <- function(z) {
+    bits(offset(test) + z * new_axis(test), test[, 1]) - base_bits
+  }
+  c(core = base_bits, frozen_gain = gain(1), adapted_gain = gain(strength))
+}
+transfer <- t(mapply(evaluate, cases$i, cases$t))
+city_gain <- aggregate(
+  as.data.frame(transfer),
+  list(city = design$city[cases$i]),
+  mean
+)
+knitr::kable(
+  city_gain,
+  digits = 3,
+  row.names = FALSE,
+  col.names = c(
+    "External design",
+    "Core bits",
+    "Added bits: frozen",
+    "Added bits: calibrated"
+  )
+)
+```
+
+Pockets and Diffuse illustrate the comparative gap directly. The common rule saved `r sprintf("%.3f", city_gain$core[city_gain$city == "Pockets"])` and `r sprintf("%.3f", city_gain$core[city_gain$city == "Diffuse"])` bits per assignment, respectively, relative to a fair guess. Judged by that score, the two patterns look much the same. A correction learned on other simulations then gained `r sprintf("%.3f", city_gain$frozen_gain[city_gain$city == "Pockets"])` bits in Pockets and lost `r sprintf("%.3f", -city_gain$frozen_gain[city_gain$city == "Diffuse"])` in Diffuse. The same correction gained `r sprintf("%.3f", city_gain$frozen_gain[city_gain$city == "Compact pockets"])` in Compact pockets. The recurring feature is therefore a candidate for investigating what the two pockets designs share. The comparison establishes transfer of predictive information on these simulations. Identifying which spatial interaction supplies it requires examining the correction on controlled probes or removing its channels in turn.
+
+Calibration and evaluation use independent realizations. A high core score limits room for improvement: if the core already saves $G$ bits in the fair binary task, even perfect prediction can add at most $1-G$. Within that bound a strong core can still overlook a recurring configuration. Conversely, a poorly predicted city can be close to random placement and offer little learnable residual structure. Treat low core performance as an invitation to search, then judge new channels by independent gains in the targeted subset and by their full cross-city transfer profile. For a longer search, withhold additional cities for final evaluation and repeat selection under spatial resampling and attribute permutation.
+
+## Bringing deductive and inductive comparisons together
+
+The same pair of feasible assignments supports three questions. Can the learned spectrum recover the joint profile of established measures in a new city? Can learned statistics distinguish assignments that the established measures score alike? If the two readings disagree, which residential feature changes when we hold the rest of the profile fixed? We take these questions in turn, using the reference cities for comparison and purpose-built contrasts to separate dimensions that coincide there.
+
+### Reading established dimensions from the spectrum
+
+Some relationships with conventional measures can be established before fitting anything. For an undirected neighborhood graph with nonnegative weights $w_{ij}$ and a binary attribute $a$, the weighted fraction of mixed edges equals
+
+$$
+\frac{\sum_{i<j} w_{ij}(a_i-a_j)^2}{\sum_{i<j}w_{ij}}
+=\frac{a^\top L a}{\sum_{i<j}w_{ij}},
+\qquad L=\operatorname{diag}(W\mathbf1)-W.
+$$
+
+This is exactly the cross-group contact probability when a pair is sampled proportional to its edge weight. Sampling focal people uniformly within a group and then drawing a neighbor with row-normalized weights gives group-specific exposure. Both are correspondence summaries with explicit sampling rules. This identity concerns the descriptive feature. A learned residual mode may combine it with other features. [Reardon and O’Sullivan (2004)](https://doi.org/10.1111/j.0081-1750.2004.00150.x)
+
+Other links need a benchmark with the information required by that dimension. The classic distinctions among evenness, exposure, concentration, centralization and clustering are valuable here precisely because they ask different questions. [Massey and Denton (1988)](https://doi.org/10.2307/2579183)
+
+| Candidate interpretation | Independent check on new simulations | Discriminating comparison |
+|---|---|---|
+| Evenness | Dissimilarity across fixed cells or information theory across aligned local environments | Increase agent noise at fixed housing and periodic scale. Check sensitivity to the grid origin and resolution. |
+| Clustering and scale | Neighbor rank contrasts and a segregation profile over physical bandwidths | Compare broad and fine patches with similar grid dissimilarity. Examine the loading curve across neighborhood reach. |
+| Centralization | Signed rank–radius association or a group centralization index around a specified center | Reverse ranks on exactly the same homes. Ascertain whether the mode sign reverses and distinguish a central gradient from a belt. |
+| Relative concentration | Difference in local housing density rank experienced by two groups | Exchange the residents of dense and sparse housing at matched radii. Keep all home locations fixed. |
+| A possible additional dimension | Distances among neighbors of a focal resident, or alignment of local contrasts across spatial scales | Match cities on the established measures. Withhold neighbor–neighbor distances, then restore them on identical trials and test predictive gain. |
+
+### Predicting benchmark dimensions from the spectrum
+
+The forward task has one encoder and a vector of benchmark readouts. Freeze the spectrum before introducing benchmark labels, then predict the vector jointly. We include all five classic dimensions through explicit operational choices. Exposure is the average lower-half share among the seven nearest neighbors of upper-half residents. The clustering diagnostic is the proportional reduction in mean squared rank gap among those same seven nearest neighbors of each resident relative to uniformly sampled distinct pairs. Alongside these sit grid dissimilarity, the signed outward rank gradient, and the between-group density-rank gap. Half-population land share is retained as a separate footprint diagnostic. These readouts need not be statistically independent. For instance, for a binary rank split and symmetric regular neighborhoods, mixed-edge frequency determines both a binary gap statistic and conditional exposure given group shares. In these simulations the continuous rank gap can additionally detect sorting *within* either income half. A separate mode for each conventional name is therefore an empirical possibility rather than a requirement.
+
+A joint profile also makes the limits of synthesis visible. In the linear example below, each benchmark assigns weights to the same two learned coordinates. A difference between city profiles is obtained by passing their coordinate difference through this single mapping. If two benchmarks depend on proportional combinations of the coordinates, this instrument can recover their co-movement but has no independent direction along which they can diverge. Two coordinates support at most two independent linear contrasts, however many benchmark columns we report. Orthogonality of the learned functions on reference probes does not imply independence of the social dimensions across cities. We therefore interpret relative strength as a vector of signed differences in stated units. Comparisons of magnitudes across dimensions require a reference scale, such as each benchmark’s standard deviation across training cities. Such a scale describes how unusual a contrast is and leaves the substantive importance of the dimensions open.
+
+For each of the 32 training mechanisms, estimate two loadings and measure its benchmarks on a fresh residential realization. Fit a linear map from the loadings to each benchmark there. Freeze that map before prediction on the twelve external city-periods. A skill score of one is perfect prediction; zero is the error of using the training mean. Both periods of the same simulated city share a design, so the twelve predictions serve as a demonstration rather than twelve independent validation cities.
+
+```{r}
+training_z <- t(vapply(
+  training,
+  function(s) {
+    xx <- features(s$probe)
+    ridge(xx %*% modes, s$probe[, 1], drop(xx %*% base))
+  },
+  numeric(2)
+))
+training_y <- t(vapply(
+  1:32,
+  function(i) {
+    diagnostics(make_city(training_design[i, ], 1, 4000 + i))
+  },
+  numeric(6)
+))
+mapping <- qr.solve(cbind(1, training_z), training_y)
+predicted <- cbind(1, as.matrix(results[c("mode1", "mode2")])) %*% mapping
+measured <- as.matrix(results[colnames(training_y)])
+ref_error <- sweep(measured, 2, colMeans(training_y))
+skill <- 1 - colSums((predicted - measured)^2) / colSums(ref_error^2)
+knitr::kable(
+  data.frame(benchmark = names(skill), external_skill = unname(skill)),
+  digits = 2,
+  row.names = FALSE
+)
+```
+
+On this design the signed outward gradient has external skill `r round(skill["outward"],2)`, grid dissimilarity `r round(skill["dissimilarity"],2)`, exposure `r round(skill["exposure"],2)`, rank clustering `r round(skill["clustering"],2)`, relative density sorting `r round(skill["relative_density"],2)`, and the land share housing half the population `r round(skill["land_half"],2)`. A poor land prediction has a different interpretation from a poor centrality prediction. The assignment task conditions on the housing supply; housing compactness alone carries no information on which group lives more densely. Negative skill is useful evidence about what the two-mode linear mapping loses. Both the choice of benchmark and the parameter range in the external cases affect these results.
+
+### Can we say which city is higher on each dimension?
+
+A comparative instrument should support a sentence about *two named cities*, with a direction and a substantive interpretation for each dimension. Overall predictive skill does not establish that it gets the ordering of a particular pair right. We therefore pose a prospective contrast. Give **Central enclave** strong inward income sorting and tightly selected central housing. Give **Dispersed mosaic** several weakly sorted pockets on a more dispersed housing footprint. We chose the generating conditions before evaluating the orderings. The benchmarks below measure what actually happened in the simulated maps.
+
+Here centralization is signed toward the affluent center (minus the correlation of rank and radius). Evenness is $1-D$ for the upper and lower halves on the same grid. For relative concentration we compare all-home density percentiles at upper- and lower-income residents’ locations. The benchmark ranks homes by the inverse of their distance to the seventh other home, using midranks. Upper minus lower mean percentile is positive when affluent households inhabit denser settings. This is a group comparison even when the entire housing footprint is fixed.
+
+The two added channels multiply centered income rank by centered density rank and average across residents at two fixed Gaussian reaches. Training learns how these multiscale interactions and the assignment modes predict the independent nearest-neighbor benchmark. The spectrum also includes the absolute values of its assignment loadings, allowing either direction of sorting to predict low evenness.
+
+```{r}
+contrast_design <- design[c(1, 4), ]
+contrast_design$city <- c("Central enclave", "Dispersed mosaic")
+contrast_design$center_home <- c(5, 0)
+contrast_design$home_noise <- c(0.15, 4)
+density_channels <- function(m) {
+  d <- as.matrix(dist(m[c("x", "y")]))
+  diag(d) <- Inf
+  vapply(
+    c(0.06, 0.18),
+    function(h) {
+      density <- rowSums(exp(-0.5 * (d / h)^2))
+      u <- (rank(density) - 0.5) / nrow(m)
+      mean((m$r - mean(m$r)) * (u - mean(u)))
+    },
+    numeric(1)
+  )
+}
+pair_inputs <- function(m, z) c(z, abs(z), density_channels(m))
+pair_benchmarks <- function(m) {
+  d <- diagnostics(m)
+  c(
+    centralization = -unname(d["outward"]),
+    evenness = 1 - unname(d["dissimilarity"]),
+    concentration = unname(d["relative_density"])
+  )
+}
+encode_pair <- function(probe) {
+  xx <- features(probe)
+  ridge(xx %*% modes, probe[, 1], drop(xx %*% base))
+}
+train_maps <- lapply(1:32, function(i) {
+  make_city(training_design[i, ], 1, 1000 + i)
+})
+inputs <- t(vapply(
+  1:32,
+  function(i) {
+    pair_inputs(train_maps[[i]], encode_pair(training[[i]]$probe))
+  },
+  numeric(6)
+))
+benchmarks <- t(vapply(train_maps, pair_benchmarks, numeric(3)))
+pair_mapping <- qr.solve(cbind(1, inputs), benchmarks)
+one_comparison <- function(rep_id) {
+  values <- lapply(1:2, function(i) {
+    m <- make_city(contrast_design[i, ], 1, 32000 + 2 * rep_id + i)
+    z <- encode_pair(trials(m))
+    prediction <- drop(c(1, pair_inputs(m, z)) %*% pair_mapping)
+    rbind(prediction = prediction, benchmark = pair_benchmarks(m))
+  })
+  values[[1]] - values[[2]]
+}
+contrasts <- simplify2array(lapply(1:40, one_comparison))
+avg <- apply(contrasts, c(1, 2), mean)
+agreement <- colMeans(t(
+  sign(contrasts["prediction", , ]) == sign(contrasts["benchmark", , ])
+))
+knitr::kable(
+  data.frame(
+    dimension = colnames(avg),
+    predicted = avg[1, ],
+    measured = avg[2, ],
+    direction_agreement = agreement
+  ),
+  digits = 2,
+  row.names = FALSE,
+  col.names = c(
+    "Dimension",
+    "Estimated difference",
+    "Benchmark difference",
+    "Fraction of paired runs ordered correctly"
+  )
+)
+```
+
+**Compared with Dispersed mosaic, Central enclave has more centrally located affluent households, less even residential mixing across grid cells, and a higher upper-minus-lower housing density contrast on average.** Across the 40 paired realizations, the predicted profile gets all three benchmark directions right together in `r sum(apply(sign(contrasts["prediction",,]) == sign(contrasts["benchmark",,]), 2, all))` pairs. This joint count tests the comparative sentence as a whole and preserves the dependence among its three claims. The instrument recovered the direction of the concentration contrast in `r sum(sign(contrasts["prediction","concentration",]) == sign(contrasts["benchmark","concentration",]))` of the 40 paired runs. All differences in the table are Central enclave minus Dispersed mosaic. Each of the 40 pairs is a new draw from the two fixed designs. Agreement measures repeatability under these generators. It does not establish accuracy on unrelated city designs or real populations. Predictions are unconstrained linear estimates; direct benchmark differences provide an independent check on direction and magnitude for each contrast.
+
+```{r}
+#| fig-width: 7
+#| fig-height: 3.4
+#| fig-cap: "First held-out pair. Each panel uses the same land area, number of households and rank scale. Read the direction of the income gradient, local mixing of colors, and footprint occupied by high-rank households separately."
+first_pair <- do.call(
+  rbind,
+  lapply(1:2, function(i) {
+    m <- make_city(contrast_design[i, ], 1, 32002 + i)
+    transform(m, city = contrast_design$city[i])
+  })
+)
+ggplot(first_pair, aes(x, y, color = r)) +
+  geom_point(size = 1.5) +
+  facet_wrap(~city) +
+  coord_fixed(xlim = c(-0.5, 0.5), ylim = c(-0.5, 0.5)) +
+  scale_color_viridis_c(name = "Income rank", limits = c(0, 1)) +
+  theme_minimal()
+```
+
+A credible *discovery* would be a reproducible mode that separates pairs of held-out cities matched on the established dimensions, survives city-level resampling, and corresponds to a recognizable change on the map. A credible *confirmation* would be a prespecified relation recovering both sign and magnitude on new generators or cities. For resolving correlated dimensions, manipulate them separately and jointly and compare the resulting directions in response space. Reporting a correlation in the same cases used to name a mode is exploratory. The numerical study illustrates this validation design; a larger crossed experiment is needed to distinguish stable relationships from those particular to this generator.
+
+### A concentration contrast at fixed centrality and fixed housing
+
+Consider two groups who occupy the same distribution of distances from the city center. One lives in apartment-like clusters, the other in widely spaced homes. Which group occupies the denser housing? The answer can reverse when households exchange homes even though every unmarked inter-point distance stays fixed.
+
+For each home $i$, calculate $u_{ih}$, its percentile among homes on a local housing density measure at reach $h$. For example, rank the sum of Gaussian closeness weights to **all other homes**, irrespective of their residents. Let $r_i$ be the resident's income percentile. The matrix of interactions $T_{pq}(h)=\operatorname{Cov}[b_p(r_i),s_q(u_{ih})]$ describes how income and housing density sort together. An indicator contrast between groups and a linear density rank yield their difference in mean density percentile after scaling by the group shares. Other basis functions can detect unusually high or low occupancy at both density extremes, or a middle-income peak in moderate-density housing. Across cities, fit common functions using the same reach conventions and evaluate extra terms on held-out assignments. Under random reassignment on fixed homes each centered cross-moment has expectation zero. An unmarked pair count is unchanged by every such reassignment, regardless of the number of unmarked functions used.
+
+These are proposed density-sorting contrasts. Massey and Denton's published relative concentration index compares the physical space occupied by two groups using areal units and an allocation-based normalization. Their comparative motivation is directly relevant; the point-based statistic below has its own definition. The simulation treats one point as one occupied home. Apartment counts, vacancies, unequal household sizes and boundary truncation would require an explicit housing inventory, exposure weights or edge correction as appropriate. [Massey and Denton (1988)](https://doi.org/10.2307/2579183) · [U.S. Census Bureau, Appendix B](https://www.census.gov/topics/housing/housing-patterns/guidance/appendix-b.html)
+
+```{r}
+set.seed(743)
+n_pairs <- 100
+radii <- runif(n_pairs, 0.18, 0.46)
+theta_dense <- rnorm(n_pairs, 0, 0.08)
+theta_sparse <- runif(n_pairs, pi / 3, 5 * pi / 3)
+theta <- c(theta_dense, theta_sparse)
+high <- sample((n_pairs + seq_len(n_pairs) - 0.5) / (2 * n_pairs))
+paired_map <- data.frame(
+  x = rep(radii, 2) * cos(theta),
+  y = rep(radii, 2) * sin(theta),
+  r = c(high, 1 - high)
+)
+pair_maps <- list(
+  "Affluent in dense housing" = paired_map,
+  "Affluent in sparse housing" = transform(paired_map, r = 1 - r)
+)
+pair_check <- t(vapply(
+  pair_maps,
+  function(m) {
+    diagnostics(m)[c("relative_density", "outward", "land_half")]
+  },
+  numeric(3)
+))
+stopifnot(
+  abs(sum(pair_check[, 1])) < 1e-10,
+  max(abs(pair_check[, 2])) < 1e-10,
+  diff(pair_check[, 3]) == 0
+)
+knitr::kable(
+  pair_check,
+  digits = 3,
+  col.names = c(
+    "Upper minus lower density rank",
+    "Outward rank gradient",
+    "Housing footprint"
+  )
+)
+```
+
+```{r}
+#| fig-width: 7
+#| fig-height: 3.6
+#| fig-cap: "Each dense-sector home has a sparse-sector counterpart at the same radius. Income rank reverses across panels; the housing pattern and city center are identical."
+paired_plot <- do.call(
+  rbind,
+  lapply(names(pair_maps), function(nm) {
+    transform(pair_maps[[nm]], assignment = nm)
+  })
+)
+ggplot(paired_plot, aes(x, y, color = r)) +
+  geom_point(size = 1.5) +
+  facet_wrap(~assignment) +
+  coord_fixed(xlim = c(-0.5, 0.5), ylim = c(-0.5, 0.5)) +
+  scale_color_viridis_c(name = "Income rank", limits = c(0, 1)) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+The density-rank gap is `r round(100*pair_check[1,1],1)` percentile points in the first city and its negative in the second. Because both groups have one household at each sampled radius, their radial distributions agree exactly. Reversing the ranks also preserves absolute rank gaps and binary grid dissimilarity. This is a more specific identification test for relative concentration than comparing a compact city with a dispersed one.
+
+### Do learned configuration changes add information beyond conventional index changes?
+
+For each randomized trial we score the two complete candidate cities. The conventional inputs are changes in grid dissimilarity (upper versus lower income half) and upper-to-lower exposure on a directed seven-neighbor graph. The additional inputs are changes in two continuous-rank products on that graph: nearby endpoint rank similarity and upper-tail co-location. The latter uses a nonlinear hinge above the 75th percentile. We fit the feature weights on training cities. This is a common-score comparison with a small prespecified dictionary; larger learned dictionaries and city-specific corrections can use the same inputs and validation task.
+
+```{r}
+change_train <- do.call(
+  rbind,
+  lapply(1:32, function(i) {
+    map_changes(make_city(training_design[i, ], 1, 1000 + i))
+  })
+)
+change_test <- lapply(seq_len(nrow(cases)), function(k) {
+  i <- cases$i[k]
+  set.seed(3000 + i)
+  map_changes(atlas_city(i, cases$t[k]))
+})
+candidate_sets <- list(
+  Indices = c("D", "exposure"),
+  Rank_products = c("similarity", "upper_tail"),
+  Combined = colnames(change_train)[-1]
+)
+change_bits <- sapply(candidate_sets, function(cols) {
+  xx <- change_train[, cols, drop = FALSE]
+  scale_train <- sqrt(colMeans(xx^2))
+  beta <- ridge(sweep(xx, 2, scale_train, "/"), change_train[, "y"])
+  vapply(
+    change_test,
+    function(p) {
+      eta <- drop(sweep(p[, cols, drop = FALSE], 2, scale_train, "/") %*% beta)
+      bits(eta, p[, "y"])
+    },
+    numeric(1)
+  )
+})
+knitr::kable(
+  data.frame(model = colnames(change_bits), mean_bits = colMeans(change_bits)),
+  digits = 3,
+  row.names = FALSE,
+  caption = "Mean held-out bits per assignment, weighting the twelve external city-periods equally."
+)
+```
+
+Adding the rank products to the indices changes mean held-out performance by `r sprintf("%+.3f", mean(change_bits[,"Combined"]-change_bits[,"Indices"]))` bits per assignment. One reason this comparison has leverage is that a swap within the same income half leaves both binary indices exactly unchanged. Continuous-rank features can still distinguish those assignments. Conversely, when the conventional scores account for a recurring signal, their inclusion sets a meaningful baseline for discovery. An index used as an input here must be withheld from a separate analysis claiming its *independent recovery*. The forward benchmark experiment above uses its own assignment-feature dictionary.
+
+### Does a proposed index identify a distinct residential feature?
+
+A new index can enter deductively. Suppose an analyst proposes measuring whether affluent households form tight triangles of neighbors. The claim is that closure among neighbors matters even after accounting for the overall tendency of affluent households to cluster. Define the candidate $J(s)$ before examining the validation cities, specify which triples and households count, and state what difference between two maps it should detect. The exact clock-face example in @fig-clock-triples supplies a diagnostic case: its two arrangements match every marked pair count by distance and differ in the shapes of marked triangles. A proposed triangle index must weight shapes that actually differ for this contrast to discriminate.
+
+Evaluate that claim at three levels. First, compare the **observed city-period values** of $J$ with the established profile. Estimate how well the established indices predict $J$ in other places and inspect maps of the largest departures. Second, compare **feasible changes within cities**. On the common training swaps, regress $\Delta J$ on the vector of established index changes, then examine the size and stability of the residual on held-out maps. Exact linear dependence makes the new coefficient unidentified in the joint linear potential. Near dependence leaves few comparisons that can separate it, even when its marginal association with assignment is strong. Include plausible nonlinear functions of the established profile as a sensitivity check: a nonlinear rescaling of an old index can improve a linear predictor while adding no new information about the map.
+
+Third, fit the established model and its extension by $J$ on identical training maps and score both on identical held-out swaps. Report the incremental bits alongside the residential contrast the index was designed to detect. These tests can give different answers. High correlation across cities can coexist with a clear difference among maps matched on the familiar profile. Conversely, an index may detect its intended triangle contrast exactly yet add little predictive information in cities where that contrast rarely occurs. The former supports a conditional distinction; the latter establishes a property of the measure and leaves its empirical importance open. This procedure evaluates a theory-proposed index using the same evidence required of a learned candidate.
+
+### A comparison with theory-chosen location statistics
+
+For a hybrid model, let $T(s)$ collect the prespecified segregation indices of settlement $s$, and let $H(s)$ collect whole-map statistics learned from spatial and attribute configurations. Both enter one location potential,
+
+$$
+S_c(s)=\beta_c^\top T(s)+\gamma_c^\top H(s).
+$$
+
+For two feasible assignments the predictors are their differences in $T$ and $H$. This gives three comparable fits on identical swaps: the theory-chosen indices alone, the learned statistics alone, and their combination. Fit the deductive terms jointly; when changes in two indices track one another closely, report their shared predictive contribution and the uncertainty in their separate weights. In the hybrid fit, one can project candidate swap differences off the space spanned by the prespecified differences on common training probes. With a fixed linear projection this amounts to subtracting a linear combination of $T(s)$ from each candidate whole-map statistic, so the resulting modes still define a potential for generating maps. Incremental held-out gain then measures what the learned terms add to that particular deductive specification.
+
+The comparison also works in the other direction. Learn the spectrum before showing the learner any indices, then ask which combinations of its modes recover the *joint profile* of established measures in new cities and years. Agreement gives a spatial interpretation to the learned modes. A reproducible discrepancy can reveal a missing interaction, a limitation of a particular index, or a feature omitted by the learner. Maps matched on the established profile and simulated interventions that vary one dimension at a time help distinguish those explanations. The index-change and residual-transfer experiments above illustrate parts of this design. A full three-way comparison on the same held-out cities and calibration budgets remains an empirical test.
+
+The reverse task provides a further check on interpretation. In the appendix, maps generated to match a target spectrum show which residential features survive the compression. Together with independent benchmark measurements, these maps help distinguish an omission from a familiar index, an omission from the learned dictionary, and a distinction supported by both.
+
+### Multiple attributes, multiple proximities, and multiple modes
+
+A “multi–multi–multi-dimensional” framework would describe segregation through **multiple attributes, multiple proximities, and multiple modes**. Attributes such as race and income define the social comparisons. Proximities describe relations among the same people, such as residential nearness, workplace nearness, or a connection that passes through both. A **mode** is a recurring pattern in how attributes align with those relations. For example, among households of similar income, a same-race residential pairing might be especially predictive of the observed assignment when the two residents also work nearby. A city’s **spectrum** is its profile of signed loadings across shared modes. Two cities could therefore have similar loadings on residential and workplace modes yet differ on a mode that captures whose contacts overlap across settings. Familiar dimensions such as exposure and centralization would help interpret those differences.
+
+Consider eight workers in two residential neighborhoods and two workplace districts. In the illustration, each neighborhood and each workplace district contains two members of each group in both assignments. What changes is which residents of each neighborhood work in each district. The differences become visible when the two locations are read together.
+
+```{r}
+#| label: fig-home-work-assignment
+#| fig-width: 7
+#| fig-height: 3.3
+#| fig-cap: "Each symbol is one worker. Read a column for a residential neighborhood and a row for a workplace district. Every row and column has the same group composition in both panels. Workers sharing both places always belong to the same group on the left and to different groups on the right. Small horizontal offsets separate workers at the same pair of places."
+workers <- expand.grid(home = 1:2, work = 1:2, member = 1:2)
+assignments_hw <- rbind(
+  transform(workers, panel = "Aligned across settings", group = home == work),
+  transform(workers, panel = "Mixed across settings", group = member == 1)
+)
+ggplot(
+  assignments_hw,
+  aes(home + (member - 1.5) * 0.18, work, colour = group, shape = group)
+) +
+  geom_point(size = 4) +
+  facet_wrap(~panel) +
+  scale_x_continuous(
+    "Residential neighborhood",
+    breaks = 1:2,
+    labels = c("West", "East"),
+    limits = c(0.65, 2.35)
+  ) +
+  scale_y_continuous(
+    "Workplace district",
+    breaks = 1:2,
+    labels = c("South", "North"),
+    limits = c(0.65, 2.35)
+  ) +
+  scale_colour_manual(
+    NULL,
+    values = c("#0072B2", "#D55E00"),
+    labels = c("Group A", "Group B")
+  ) +
+  scale_shape_manual(
+    NULL,
+    values = c(16, 17),
+    labels = c("Group A", "Group B")
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+Let $H_{ij}$ and $W_{ij}$ measure proximity at home and at work for two people, and let $g(x_i,x_j)$ describe an attribute interaction. It might distinguish same-race pairs near the top of the income distribution from same-race pairs near the bottom. One proposed whole-assignment statistic is
+
+$$
+T(s)=\sum_{i<j} H_{ij}W_{ij}\,g(x_{s(i)},x_{s(j)}).
+$$
+
+In @fig-home-work-assignment, use indicators for sharing each place and for belonging to the same group. Then $T$ counts four same-group pairs in the left panel and zero in the right, although the home-only and work-only counts agree across panels. With continuous distances, products of spatial kernels at different home and work bandwidths give the learner a family of cross-setting predictors. A second family could follow paths through an intermediary: $\sum_j H_{ij}W_{jk}$ weights links from a resident $i$ through a residential neighbor $j$ to that neighbor’s coworker $k$. The product on the same pair measures repeated proximity; the path measures whom a connection in one setting reaches in the other.
+
+For a comparative spectrum, keep the full profile across functions. For example, organize the home–work interaction coefficients by residential bandwidth, workplace bandwidth, and the income ranks of same-race pairs. Learn common functions on training cities and freeze their scales and orientations before comparing places or periods. To ask what the cross-context modes contribute beyond modes involving home or work alone, fit all three sets on the same probes and assess the incremental held-out gain of the interaction terms. Their signed profile records *where* the joint relationship appears; the gain summarizes how much it improves prediction.
+
+The choice of predictor and the choice of swap answer separate questions. Swapping whole race–income records between fixed home–work pairings preserves the joint attribute distribution and the commuting geography. On identical swaps, compare a model with home and work terms entered separately against one adding their interactions. Its held-out gain would measure what knowing both relationships contributes to assignment prediction. Alternatively, keep residents at home and exchange workplaces within prespecified race–income categories. That preserves residential assignments and workplace composition at the chosen category resolution while varying who connects the settings. Across cities, common proximity rules, an explicit population observed in both settings, and the same feasible swaps would give these comparisons a shared interpretation. The eight-worker illustration establishes the distinction; estimation across multiple settings is a proposed extension.
+
+### Comparing places and periods on a common basis
+
+Fix the eligible population, reference geography, attribute coding, pair selection, distance unit, visible neighborhood and treatment of ties and missingness before comparing scores. With identical held-out values either restrict to informative pairs and report their frequency or score uninformative trials against the appropriate null. For categorical variables with changing group shares, match the mix of candidate categories for response comparisons and separately report results under the observed mix. For grouped incomes use identifiable intervals or explicitly model the within-bin assignment. For unequal area counts specify resident versus area sampling and preserve the observed capacities under permutation. Conditioning on occupied homes makes land-area concentration an external or parallel channel; include a common land or opportunity support if the target is the joint distribution of housing and residents.
+
+For a new city, freeze the trained rule and dictionary, estimate loadings in a calibration sample, and evaluate on geographically separated areas with buffers at the largest reach. For a longitudinal comparison, hold out whole cities during method selection and test forward in time, retaining a baseline dictionary or a documented common reference window. When boundaries or population support change, recalculate both periods on harmonized supports or report the sensitivity. Uncertainty should resample cities or spatial blocks, keeping all probes that share residents together. The meaningful null experiment shuffles whole resident records on fixed homes and repeats the *entire* fitting and selection procedure. Compare held-out gains for pair, nonlinear-neighborhood, and triangle-aware learners using identical trials, multiple seeds and preselected scales. Degree of spatial predictability and direction of sorting are separate empirical outputs.
+
+The principal comparative result is the profile for a pair of cities or years. Report the full set of prespecified benchmark contrasts together, their units and joint uncertainty, and the configurations that account for their co-movement. Contrasts in which centralization changes at matched relative concentration, or relative concentration changes at matched radius, test whether the instrument distinguishes those dimensions when the geography permits. A reproducible difference remaining among cities matched on the familiar profile becomes a candidate for extending the measurement framework.
+
+## Appendix A. Paths through two ring settlements
+
+These settlements have the same sixteen sites and the same eight affluent and eight poor residents. The first has four equal districts; the second has two singleton districts and two districts of seven. The path calculation uses the assignments plotted here directly.
+
+```{r}
+ring_groups <- list(
+  "Four equal districts" = rep(c(TRUE, FALSE), each = 4, times = 2),
+  "Two short, two long" = rep(c(TRUE, FALSE, TRUE, FALSE), c(1, 1, 7, 7))
+)
+ring_plot <- function(groups, labels, numbered = FALSE) {
+  points <- do.call(
+    rbind,
+    lapply(names(groups), function(panel) {
+      group <- groups[[panel]]
+      id <- seq_along(group) - 1L
+      angle <- 2 * pi * id / length(id)
+      data.frame(
+        panel,
+        id,
+        x = sin(angle),
+        y = cos(angle),
+        resident = factor(group, c(FALSE, TRUE), labels)
+      )
+    })
+  )
+  plot <- ggplot(points, aes(x, y)) +
+    geom_polygon(aes(group = panel), fill = NA, color = "grey70") +
+    geom_point(aes(color = resident, shape = resident), size = 3.8) +
+    scale_color_manual(values = c("#0072B2", "#D55E00"), name = NULL) +
+    scale_shape_manual(values = c(16, 17), name = NULL) +
+    facet_wrap(~panel) +
+    coord_equal(xlim = c(-1.3, 1.3), ylim = c(-1.3, 1.3)) +
+    theme_void() +
+    theme(legend.position = "bottom")
+  if (numbered) {
+    plot <- plot + geom_text(aes(1.19 * x, 1.19 * y, label = id), size = 3)
+  }
+  plot
+}
+```
+
+```{r}
+#| label: fig-walk-rings
+#| fig-width: 7
+#| fig-height: 3.4
+#| fig-cap: "Each symbol is one occupied home. Follow either gray edge from an affluent home to trace a possible first step. The singleton districts in the right panel create different two-step routes on the same street layout."
+ring_plot(ring_groups, c("Poor", "Affluent"))
+```
+
+Consider @fig-walk-rings. A walker starts at a uniformly selected affluent home and steps clockwise or counterclockwise with equal probability. In the first settlement the four successive districts have lengths 4, 4, 4, 4 and alternate between affluent and poor. In the second the lengths are 1, 1, 7, 7. Both have eight affluent homes and four boundaries. One-step affluent exposure is therefore $12/16$ in both. The table enumerates the paths of length two, including immediate returns.
+
+```{r}
+ring_encounters <- function(affluent) {
+  n <- length(affluent)
+  paths <- expand.grid(
+    start = which(affluent),
+    first = c(-1, 1),
+    second = c(-1, 1)
+  )
+  at <- function(position) affluent[1L + (position - 1L) %% n]
+  middle <- at(paths$start + paths$first)
+  end <- at(paths$start + paths$first + paths$second)
+  c(
+    "Affluent after one step" = mean(middle),
+    "Affluent after two" = mean(end),
+    "Poor then affluent" = mean(!middle & end)
+  )
+}
+knitr::kable(t(vapply(ring_groups, ring_encounters, numeric(3))), digits = 3)
+```
+
+The final column retains the intermediate resident. In matrix terms, inserting a diagonal indicator for poor homes between the two transitions counts exactly these paths. Differences in any such statistic between two candidate assignments can enter the Butts potential contrast. Whether intermediate attributes improve held-out prediction after fitting endpoint exposures at several lags is an empirical test of the additional information the learner can extract.
+
+## Appendix B. Generating cities from their spectra
+
+### The reverse task: draw a city from its spectrum
+
+Take a generated city, measure its two loadings, and hand only those two numbers to a search over new assignments. On a given housing footprint, let $E(x)$ denote the loadings obtained by scoring a rank assignment $x$ with the frozen dictionary. We seek assignments with small $\|E(x)-z_*\|^2$. Because the modes are orthonormal on the reference probes, this loss has a residential interpretation: it measures mean squared disagreement in the modeled assignment log odds. Many assignments can share that response. Which other properties they share is an empirical test of what the spectrum remembers.
+
+We take two targets from the same homes: the first-period Core map in @fig-city-atlas and its rank reversal. The search receives the housing locations, the multiset of ranks and the target loadings. It proposes assignments using random smooth fields with radial, directional, periodic and noise terms. For each of two independent proposal pools it retains the nearest match to *each* target, giving both orientations the same opportunities. A fresh set of masked probes then remeasures the target and generated spectra. The map and three diagnostics below show what survived this compression. The search never scores candidates on dissimilarity, exposure or centrality.
+
+```{r}
+encode_ranks <- function(m, probe_seed) {
+  set.seed(probe_seed)
+  p <- trials(m, count = 180)
+  xx <- features(p)
+  ridge(xx %*% modes, p[, 1], drop(xx %*% base))
+}
+reference <- atlas_city(1)
+targets <- list(Core = reference, Reversed = transform(reference, r = 1 - r))
+target_codes <- vapply(targets, encode_ranks, numeric(2), probe_seed = 9502)
+propose <- function(seed) {
+  set.seed(seed)
+  phi <- runif(1, 0, 2 * pi)
+  cycles <- sample(1:3, 1)
+  fields <- with(
+    reference,
+    cbind(
+      x^2 + y^2,
+      x * cos(phi) + y * sin(phi),
+      cos(2 * pi * cycles * x + phi) * cos(2 * pi * cycles * y)
+    )
+  )
+  field <- drop(scale(fields) %*% rnorm(3)) + rnorm(nrow(fields), sd = runif(1))
+  transform(reference, r = sort(r)[rank(field, ties.method = "first")])
+}
+targets_eval <- vapply(targets, encode_ranks, numeric(2), probe_seed = 9503)
+generated <- list()
+checks <- list()
+for (pool in 1:2) {
+  candidates <- lapply(1:80, function(i) propose(10000 + 100 * pool + i))
+  codes <- vapply(candidates, encode_ranks, numeric(2), probe_seed = 9502)
+  for (target in names(targets)) {
+    loss <- colSums(sweep(codes, 1, target_codes[, target])^2)
+    chosen <- candidates[[which.min(loss)]]
+    code <- encode_ranks(chosen, 9503)
+    id <- paste(target, pool)
+    generated[[id]] <- transform(
+      chosen,
+      target = target,
+      draw = paste("Synthesis", pool)
+    )
+    checks[[id]] <- c(
+      target_distance = sqrt(sum((code - targets_eval[, target])^2)),
+      diagnostics(chosen)[c("outward", "dissimilarity", "exposure")]
+    )
+    stopifnot(isTRUE(all.equal(sort(chosen$r), sort(reference$r))))
+  }
+}
+target_distance <- sqrt(sum((targets_eval[, 1] - targets_eval[, 2])^2))
+inverse_results <- do.call(rbind, checks)
+knitr::kable(
+  inverse_results,
+  digits = 2,
+  caption = "Distance to target on fresh probes and withheld map diagnostics."
+)
+```
+
+```{r}
+#| fig-width: 7.5
+#| fig-height: 5
+#| fig-cap: "Each row starts with a target. The following two panels show independently generated matches to its two loadings on identical housing. All six panels share one rank scale."
+inverse_maps <- do.call(
+  rbind,
+  c(
+    lapply(names(targets), function(nm) {
+      transform(targets[[nm]], target = nm, draw = "Target")
+    }),
+    generated
+  )
+)
+inverse_maps$draw <- factor(
+  inverse_maps$draw,
+  levels = c("Target", "Synthesis 1", "Synthesis 2")
+)
+ggplot(inverse_maps, aes(x, y, color = r)) +
+  geom_point(size = 1) +
+  coord_equal() +
+  facet_grid(target ~ draw) +
+  scale_color_viridis_c(name = "Income rank", limits = c(0, 1)) +
+  theme_void() +
+  theme(legend.position = "bottom")
+```
+
+On fresh probes the two targets are `r round(target_distance,2)` units apart. Distances from generated assignments to their own targets range from `r round(min(inverse_results[,1]),2)` to `r round(max(inverse_results[,1]),2)`. The maps expose details that those distances average over. This inverse is conditional on the fixed homes and the proposal family; its draws are examples of feasible patterns, with no claim to uniform sampling of every map at the given spectrum. The next experiment expands the inverse problem to include the housing footprint itself.
+
+### An exponential-family generator for residential configurations
+
+Butts introduced generalized location systems as exponential-family models for assignments incorporating both attributes and relations, with residential settlement among the applications. Petrescu-Prahova applied a discrete exponential-family formulation directly to ethnic residential segregation. Her later working paper varied in-group and out-group effects separately and examined their interaction with neighborhood attractiveness and density. These studies give the reverse task a direct residential precedent: a model specifies statistics of a whole settlement pattern, and changing their weights changes which settlements are probable. Our proposed extension is to learn a common set of such statistics by their ability to distinguish held-out assignments across cities, then test whether the same statistics generate their recurring spatial differences. [Butts (2007)](https://doi.org/10.1111/j.1467-9531.2006.00187.x) · [Petrescu-Prahova (2007), pp. 225–246](https://link.springer.com/book/10.1007/978-0-387-47681-0) · [Petrescu-Prahova (2009), Working Paper 91](https://csss.uw.edu/files/working-papers/2009/wp91.pdf)
+
+For a concrete model, let $s$ assign a fixed collection of household records and vacancies to feasible housing sites. Choose a reference law $P_0$ on these assignments and let $T(s)$ be a vector of whole-map statistics. Its entries could include the housing pair count at a specified reach, an income-by-local-density interaction, and a marked triangle count. A city with parameters $\theta_c$ gives configuration $s$ probability
+
+$$
+P_{\theta_c}(s)=\frac{P_0(s)\exp\{\theta_c^\top T(s)\}}{Z_c(\theta_c)}.
+$$
+
+Exchanging two residents leaves housing occupancy fixed. Exchanging a resident and a vacancy changes the occupied point pattern as well as its marks. A continuous-site version would specify a point-process reference measure on the study area. The choice of support and reference law defines which alternatives the model treats as available.
+
+**The same change statistic can train the predictor and drive the generator.** For a feasible swap from $s$ to $s'$, the conditional log odds in favor of $s'$ equal $\log[P_0(s')/P_0(s)]+\theta_c^\top[T(s')-T(s)]$. With a uniform reference, the held-out assignment task becomes a logistic comparison using the differences in the basis statistics. With symmetric proposals these odds also yield a Metropolis acceptance probability $\min(1,P_{\theta_c}(s')/P_{\theta_c}(s))$. The normalizing constant cancels in both calculations. A resident–resident swap carries no information about a purely geometric term, since its change is zero. Learning housing-placement weights therefore requires occupancy comparisons or another model for the housing process. All affected neighborhood terms must be recomputed when a vacancy moves.
+
+Three quantities have distinct roles in this formulation. $T(s)$ records features of a realized map; $\theta_c$ controls their distribution; the fitted response loadings summarize predictions on common probes. If each probe feature is the change in a global statistic under the same swap, a linear combination of those features directly defines a generative energy up to the reference law and terms constant on the feasible assignments. For an unrestricted local predictor this is a condition to verify: summing its log odds around any closed sequence of swaps must give zero. When the target spectrum consists of observed statistic values, calibration can instead seek weights satisfying $\mathbb E_{\theta_c}T(S)\approx T(s_{\rm target})$. The target values themselves need not be the weights. Adequacy is then judged from multiple simulated settlements, including features withheld from fitting. The search over simulated candidates below illustrates moment matching; fitting and sampling this exponential family is a distinct proposed experiment.
+
+Petrescu-Prahova's distinction between attraction and avoidance also gives the dictionary an identification test. On a fixed binary network, same-group and cross-group edge counts sum to the fixed number of edges. Separate coefficients on those two totals identify only their difference. Unequal neighborhood densities, group-specific counts or vacancies may supply additional variation. Testing which *changes* are distinguishable on the feasible swaps helps decide which learned weights can be compared across cities. Residential predictive weights describe configurations; interpreting them as household preferences requires further evidence.
+
+### Generating the homes and their residents together
+
+The preceding inversion conditions on occupied locations. A city has two objects to generate: a point pattern $P$ of homes and an assignment $X$ on those homes. A joint model may factor as $p(P,X)=p(P)p(X\mid P)$ or use a common score on the marked point pattern. Either can change the residential footprint and the way people sort across it. A useful test is whether a single target signature can ask for a different footprint while preserving a broad social pattern, and for a different social pattern while retaining a similarly compact footprint.
+
+The unmarked inter-point distances describe the overall housing footprint. For a common physical reach $h$, compute $C_h=\binom{n}{2}^{-1}\sum_{i<j}\exp[-d_{ij}^2/(2h^2)]$. This is a soft count of the fraction of household pairs lying close together. Shrinking a configuration by a factor $s<1$ raises $C_h$ at every finite positive reach for a layout of distinct homes. At several reaches the curve can distinguish nearby clustering from broader compactness. Scaling each city's distances by its own mean would erase this contraction signal. A land-based concentration index also needs a frame of available land: the same homes and distances could be enclosed by two different administrative boundaries. Here all cities occupy the same unit square, share distance units and have the same number of homes. We check the footprint with the land share housing half the population and relative concentration with the two-group density contrast.
+
+Append two housing channels, $C_{0.08}$ and $C_{0.30}$, to the two assignment loadings learned above. Also include the two income-by-density interactions used in the comparative test. This gives a six-coordinate target with distinct footprint and relative-sorting information. Weight coordinates by inverse training standard deviations so a loading in log-odds units and a pair fraction can both affect matching. The choice gives each coordinate equal marginal scale; relative emphasis on geometry and assignment remains a measurement choice.
+
+```{r}
+joint_code <- function(m, seed) {
+  d <- as.numeric(dist(m[c("x", "y")]))
+  c(
+    encode_ranks(m, seed),
+    vapply(c(0.08, 0.30), function(h) mean(exp(-0.5 * (d / h)^2)), numeric(1)),
+    density_channels(m)
+  )
+}
+joint_scale <- apply(
+  vapply(
+    seq_along(train_maps),
+    function(i) {
+      joint_code(train_maps[[i]], 20100 + i)
+    },
+    numeric(6)
+  ),
+  1,
+  sd
+)
+stopifnot(all(joint_scale > 0))
+joint_distance <- function(code, target) {
+  sqrt(sum(((code - target) / joint_scale)^2))
+}
+joint_design <- design[rep(1, 3), ]
+joint_design$center_home <- c(5, 0, 5)
+joint_design$home_noise <- c(0.12, 6, 0.12)
+joint_design$resource_coef <- c(-1, -1, 1)
+joint_targets <- lapply(1:3, function(i) {
+  make_city(joint_design[i, ], 1, 81000 + i)
+})
+names(joint_targets) <- c(
+  "Compact, rich center",
+  "Dispersed, rich center",
+  "Compact, poor center"
+)
+target_codes_joint <- lapply(joint_targets, joint_code, seed = 82000)
+# Both the geometry parameters and the sorting parameters vary in each pool.
+propose_joint <- function(seed) {
+  set.seed(seed)
+  cfg <- design[1, ]
+  cfg$center_home <- runif(1, 0, 7)
+  cfg$home_noise <- exp(runif(1, log(0.08), log(12)))
+  cfg$center_agent <- runif(1, 0, 7)
+  cfg$cycles <- sample(1:3, 1)
+  cfg$resource_coef <- sample(c(-1, 1), 1)
+  cfg$noise <- runif(1, 0.1, 1.6)
+  make_city(cfg, 1, seed + 9000)
+}
+joint_outputs <- list()
+joint_checks <- list()
+for (pool in 1:2) {
+  candidates <- lapply(1:100, function(i) propose_joint(83000 + 100 * pool + i))
+  codes <- lapply(candidates, joint_code, seed = 82000)
+  for (label in names(joint_targets)) {
+    target <- joint_targets[[label]]
+    errors <- vapply(
+      codes,
+      joint_distance,
+      numeric(1),
+      target = target_codes_joint[[label]]
+    )
+    chosen <- candidates[[which.min(errors)]]
+    id <- paste(label, pool)
+    joint_outputs[[id]] <- transform(
+      chosen,
+      target = label,
+      draw = paste("Draw", pool)
+    )
+    joint_checks[[id]] <- c(
+      distance = joint_distance(
+        joint_code(chosen, 82001),
+        joint_code(target, 82001)
+      ),
+      diagnostics(chosen)[c("land_half", "outward", "relative_density")]
+    )
+    stopifnot(!any(paste(chosen$x, chosen$y) %in% paste(target$x, target$y)))
+  }
+}
+```
+
+```{r}
+#| fig-width: 7.5
+#| fig-height: 7
+#| fig-cap: "Joint synthesis on the same extent. Each map has 160 newly assigned residents. Each generated panel also has newly placed homes. White space shows the housing footprint; yellow marks higher income rank."
+joint_maps <- do.call(
+  rbind,
+  c(
+    lapply(names(joint_targets), function(nm) {
+      transform(joint_targets[[nm]], target = nm, draw = "Target")
+    }),
+    joint_outputs
+  )
+)
+joint_maps$target <- factor(joint_maps$target, levels = names(joint_targets))
+joint_maps$draw <- factor(
+  joint_maps$draw,
+  levels = c("Target", "Draw 1", "Draw 2")
+)
+ggplot(joint_maps, aes(x, y, color = r)) +
+  geom_point(size = 1.2) +
+  facet_grid(target ~ draw) +
+  coord_fixed(xlim = c(-0.5, 0.5), ylim = c(-0.5, 0.5)) +
+  scale_color_viridis_c(name = "Income rank", limits = c(0, 1)) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+```{r}
+joint_report <- do.call(
+  rbind,
+  lapply(names(joint_targets), function(nm) {
+    observed <- diagnostics(joint_targets[[nm]])
+    draws <- do.call(rbind, joint_checks[paste(nm, 1:2)])
+    data.frame(
+      target = nm,
+      land_target = observed["land_half"],
+      land_draw1 = draws[1, "land_half"],
+      land_draw2 = draws[2, "land_half"],
+      gradient_target = observed["outward"],
+      gradient_draw1 = draws[1, "outward"],
+      gradient_draw2 = draws[2, "outward"],
+      relative_target = observed["relative_density"],
+      relative_draw1 = draws[1, "relative_density"],
+      relative_draw2 = draws[2, "relative_density"]
+    )
+  })
+)
+knitr::kable(
+  joint_report,
+  digits = 2,
+  row.names = FALSE,
+  col.names = c(
+    "Target",
+    "Land: target",
+    "Draw 1",
+    "Draw 2",
+    "Outward rank gradient: target",
+    "Draw 1",
+    "Draw 2",
+    "Relative density: target",
+    "Draw 1",
+    "Draw 2"
+  )
+)
+```
+
+Read the three checks separately: whether the generated city occupies comparable land, whether affluent residents are central, and whether they inhabit denser housing than lower-income residents. Agreement on the first alone would place no constraint on the final comparison. The table uses diagnostics excluded from the matching loss. The search transfers a spectrum across realizations of one generator family. Many spatial arrangements can have similar pair-distance curves, and the available proposals constrain which ones appear. Two draws per target illustrate that ambiguity; they do not estimate the full conditional distribution of cities. For changing boundaries or population sizes one would need to specify which features of land supply, density and absolute scale the joint model should reproduce.
+
+## Appendix C. Two checks on what the representation retains
+
+### Endpoint orientation and shared endpoints
+
+For ranks in $(0,1)$, weight an ordered distinct pair by $r_i r_j$ and compute its mean geographic distance. Repeat with weights $(1-r_i)(1-r_j)$. The difference between the two means changes sign under reversal. It is an easily checked witness that the input contains orientation. We use it as a unit test for an encoder, not as the proposed segregation index. On a regular circle, for example, some reversed assignments correspond to a rigid rotation, and a geometry-invariant encoder should then agree. On a city footprint with a compact core and dispersed periphery, there is generally no such symmetry.
+
+```{r}
+set.seed(941)
+p <- segcetera::seg_pattern(N = 200, grid = "runif", cycles = 1)
+distance_test <- as.matrix(dist(p[c("x", "y")]))
+radius_test <- sqrt(p$x^2 + p$y^2)
+core_rank <- (rank(-radius_test) - 0.5) / nrow(p)
+weighted_distance <- function(d, w) {
+  mass <- tcrossprod(w)
+  diag(mass) <- 0
+  sum(mass * d) / sum(mass)
+}
+orientation <- function(r) {
+  weighted_distance(distance_test, r) - weighted_distance(distance_test, 1 - r)
+}
+sign_test <- c(
+  rich_core = orientation(core_rank),
+  poor_core = orientation(1 - core_rank)
+)
+stopifnot(sign_test[1] < 0, abs(sum(sign_test)) < 1e-10)
+knitr::kable(
+  data.frame(assignment = names(sign_test), distance_contrast = sign_test),
+  digits = 3
+)
+```
+
+```{r}
+#| fig-width: 6
+#| fig-height: 3
+#| fig-cap: "The two rank assignments in the signed distance check. Homes nearest the center change from high to low rank on the same footprint."
+rank_map(
+  rbind(
+    rank_panel(p$x, p$y, core_rank, "Rich core"),
+    rank_panel(p$x, p$y, 1 - core_rank, "Poor core")
+  ),
+  2
+)
+```
+
+Even the *entire* two-endpoint distribution can miss a configuration. Put twelve homes on a clock face. Mark four of them in each of two cities using the positions below, counted clockwise from zero. The two sets of four have the same counts at every chord length. Because the clock is regular, this also fixes the counts of mixed and unmarked pairs at every distance. Nevertheless, the two patterns have different triangles. The following exhaustive check uses all three endpoint-type combinations and all distances. The triangle check counts the three chord lengths for triples of marked homes.
+
+```{r}
+clock_distance <- outer(0:11, 0:11, function(i, j) {
+  pmin(abs(i - j), 12 - abs(i - j))
+})
+marks_a <- (0:11) %in% c(0, 1, 4, 6)
+marks_b <- (0:11) %in% c(0, 1, 3, 7)
+pair_table <- function(g) {
+  take <- upper.tri(clock_distance)
+  table(clock_distance[take], outer(as.integer(g), as.integer(g), "+")[take])
+}
+triangle_types <- function(g) {
+  apply(combn(which(g), 3), 2, function(ids) {
+    sub <- clock_distance[ids, ids]
+    paste(sort(sub[upper.tri(sub)]), collapse = "-")
+  })
+}
+ta <- triangle_types(marks_a)
+tb <- triangle_types(marks_b)
+stopifnot(
+  all(pair_table(marks_a) == pair_table(marks_b)),
+  !identical(sort(ta), sort(tb))
+)
+knitr::kable(table(layout = rep(c("A", "B"), each = 4), triangle = c(ta, tb)))
+```
+
+```{r}
+#| label: fig-clock-triples
+#| fig-width: 7
+#| fig-height: 3.7
+#| fig-cap: "Compare the four marked homes (triangles) in each settlement. The numbers identify the positions used in the exhaustive counts. The gray perimeter orients the clock; the analysis uses all pairs and triples."
+ring_plot(
+  list("Layout A" = marks_a, "Layout B" = marks_b),
+  c("Unmarked", "Marked"),
+  numbered = TRUE
+)
+```
+
+The integers in the clock example index chord lengths one to one. The complete pair table agrees but triangles distinguish the arrangements. Sampling marked distance matrices of increasing order provides a principled extension. [Depperschmidt, Greven and Pfaffelhuber (2011)](https://doi.org/10.1214/ECP.v16-1615)
+
+### Generating the orientation on new homes without supplying a center
+
+A particularly sharp inverse test is to transmit a rich-core pattern to a fresh footprint using a target that never mentions a center. For this demonstration encode the mean pair distances under two smooth endpoint weights, one favoring high ranks and the other favoring low ranks. Divide each distance by the mean separation on its footprint. Hold the new homes and ranks fixed and exchange resident records to approach the target. Then evaluate the generated city's rank–radius correlation. The generating algorithm sees distances only; the evaluator knows the center used by the simulation. We deliberately start both targets from the same random assignment and use the same proposed swaps.
+
+```{r}
+set.seed(718)
+n_transfer <- 56
+source_ids <- sample.int(nrow(p), n_transfer)
+reference_d <- distance_test[source_ids, source_ids]
+relative_d <- function(d) d / mean(d[upper.tri(d)])
+signature <- function(d, r) {
+  c(weighted_distance(d, r), weighted_distance(d, 1 - r))
+}
+record <- (rank(core_rank[source_ids]) - 0.5) / n_transfer
+rich_target <- signature(relative_d(reference_d), record)
+new_xy <- matrix(runif(2 * n_transfer, -0.5, 0.5), ncol = 2)
+new_d <- relative_d(as.matrix(dist(new_xy)))
+initial <- sample(record)
+swaps <- replicate(3000, sample.int(n_transfer, 2))
+transfer <- function(target) {
+  r <- initial
+  loss <- function(a) sum((signature(new_d, a) - target)^2)
+  err <- loss(r)
+  for (k in seq_len(ncol(swaps))) {
+    ij <- swaps[, k]
+    candidate <- r
+    candidate[ij] <- rev(r[ij])
+    proposed <- loss(candidate)
+    if (proposed < err) {
+      r <- candidate
+      err <- proposed
+    }
+  }
+  list(
+    ranks = r,
+    checks = c(
+      initial_error = sqrt(loss(initial)),
+      final_error = sqrt(err),
+      held_out_radial_correlation = cor(r, sqrt(rowSums(new_xy^2)))
+    )
+  )
+}
+solutions <- list(
+  rich_core = transfer(rich_target),
+  poor_core = transfer(rev(rich_target))
+)
+transfer_result <- t(vapply(solutions, function(x) x$checks, numeric(3)))
+knitr::kable(transfer_result, digits = 3)
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5.3
+#| fig-cap: "Each row follows one target from its source homes to a new footprint. Both searches begin with the identical shuffled ranks in the middle column. The right column shows the final assignments scored in the table."
+transfer_maps <- do.call(
+  rbind,
+  lapply(names(solutions), function(target) {
+    source_r <- if (target == "rich_core") record else 1 - record
+    panels <- rbind(
+      rank_panel(p$x[source_ids], p$y[source_ids], source_r, "Source"),
+      rank_panel(new_xy[, 1], new_xy[, 2], initial, "Initial"),
+      rank_panel(
+        new_xy[, 1],
+        new_xy[, 2],
+        solutions[[target]]$ranks,
+        "Generated"
+      )
+    )
+    transform(
+      panels,
+      target = if (target == "rich_core") "Rich core" else "Poor core"
+    )
+  })
+)
+rank_map(transfer_maps, 3) +
+  facet_grid(
+    target ~ factor(panel, levels = c("Source", "Initial", "Generated"))
+  )
+```
+
+This small inverse problem tests whether the endpoint interaction survives a change of geometry. The two-number signature leaves enormous freedom over the resulting map. Including the dependence of the marked triples above is one principled way to constrain that freedom. Whether richer encodings generalize better can be evaluated by predicting withheld configuration statistics and comparing the diversity of the generated maps.
