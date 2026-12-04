@@ -1,5 +1,7 @@
 # segcetera (development version)
 
+- Added computation progress in 10% increments with `verbose = TRUE`, counting
+  completed spatial locations across shared cases.
 - Renamed the main entry point to `seg()`. Backend selection is exposed through
   `seg_choose_backend()`, with `.seg_choose_backend()` as its private counterpart.
   The private default-band calculation is now `.seg_default_bands()`, matching

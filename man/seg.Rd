@@ -194,7 +194,9 @@ Retention memory grows with locations, bands, requested scalar measures,
 and group pairs; each enabled option stores its own arrays.
 Both retention options can be overridden per variable, including by `FALSE`.}
 
-\item{verbose}{Logical. If `TRUE`, report progress messages.}
+\item{verbose}{Logical. If `TRUE`, report preparation messages and computation
+progress in 10% increments, based on completed spatial locations across all
+cases. Locations with repeated observations share one progress step.}
 
 \item{network}{Optional [seg_network()] specification. If omitted,
 neighborhoods use Euclidean distances. Supplying a network uses shortest

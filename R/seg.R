@@ -168,7 +168,9 @@
 #'   Retention memory grows with locations, bands, requested scalar measures,
 #'   and group pairs; each enabled option stores its own arrays.
 #'   Both retention options can be overridden per variable, including by `FALSE`.
-#' @param verbose Logical. If `TRUE`, report progress messages.
+#' @param verbose Logical. If `TRUE`, report preparation messages and computation
+#'   progress in 10% increments, based on completed spatial locations across all
+#'   cases. Locations with repeated observations share one progress step.
 #' @param variables Column names for a single categorical variable, or a uniquely
 #'   named list of [seg_variables] specifications. A single column name is
 #'   interpreted as observed category memberships; two or more column
@@ -488,6 +490,8 @@ seg <- function(
       keep_contributions = .seg_or_default(spec$keep_contributions, keep_contributions))
     config
   }, compiled, flat_variables)
+  if (verbose) message("Processing ", length(population), " locations across ",
+                       length(prepared_cases), " case(s)")
   engine <- .seg_engine_cpp(.seg_or_default(checked$coords, matrix(numeric(), 0L, 2L)),
                          compiled, as.numeric(bands),
                          power,
@@ -496,7 +500,8 @@ seg <- function(
                          normalize,
                          match(neighbors, c("radius", "knn")) - 1L,
                          match(search, c("boost", "brute", "grid")) - 1L,
-                         if (relational) prepared_network$graph else list(), grid)
+                         if (relational) prepared_network$graph else list(), grid,
+                         verbose = verbose)
   .seg_prepare_result(engine, prepared_cases, compiled,
     settings = list(bands = as.numeric(bands), weighting = weighting, power = power,
       normalize = normalize, surface = surface, output = output,

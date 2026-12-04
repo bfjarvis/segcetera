@@ -636,7 +636,8 @@ struct VariableAnalysis {
 // [[Rcpp::export(name = ".seg_engine_cpp", rng = false)]]
 List seg_engine_cpp(NumericMatrix coords, List variables,
     NumericVector bands, double power, int weighting, bool normalize,
-    int neighbors, int search, List network, Nullable<List> grid = R_NilValue)
+    int neighbors, int search, List network, Nullable<List> grid = R_NilValue,
+    bool verbose = false)
 {
   const int n=as<NumericVector>(as<List>(variables[0])["mass"]).size(), B=bands.size();
   arma::vec X(coords.begin(),coords.nrow(),false), Y(coords.begin()+coords.nrow(),coords.nrow(),false);
@@ -693,6 +694,8 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
     members[group].push_back(v);
   }
   int focal_searches=0;
+  int next_progress = 10;
+  int progress_at = static_cast<int>(std::ceil(n / 10.0));
   NeighborhoodWeights radius_weights;
   for(int i=0;i<n;++i) {
     if(i%256==0) checkUserInterrupt();
@@ -758,6 +761,14 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
                                 normalize, nearest_positive);
         for (auto& model : models)
           model->seg_process_neighborhood(i, b, radius_weights);
+      }
+    }
+    // Every model (including every case) has now processed this location.
+    if (verbose && i + 1 >= progress_at) {
+      while (next_progress <= 100 && i + 1 >= progress_at) {
+        Rcout << "Progress: " << next_progress << "%\n";
+        next_progress += 10;
+        progress_at = static_cast<int>(std::ceil(n * (next_progress / 100.0)));
       }
     }
   }
