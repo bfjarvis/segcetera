@@ -145,3 +145,8 @@ also contains a `knn` table: requested population, minimum/maximum selected
 population before distance weighting, and minimum/maximum neighborhood
 radius, by band across focal rows with positive eligible population.
 }
+\details{
+For multiple methods, each analysis stores `by_method` with named
+  indices, normalizers and optional scores and contributions. Their tables
+  include a `method` column. Shared environments and exposure tables appear once.
+}

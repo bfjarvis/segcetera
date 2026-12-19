@@ -9,32 +9,46 @@
     config <- compiled[[i]]
     keep_env <- config$settings$output != "indices"
     analysis$settings <- config$settings
-    if (!is.null(analysis$scores) || !is.null(analysis$contributions)) {
-      labels <- config$pair_labels
+    labels <- config$pair_labels
+    if (config$settings$keep_scores || config$settings$keep_contributions) {
       pairs <- if (length(labels) > 1L) utils::combn(labels, 2) else
         matrix(character(), nrow = 2, ncol = 0)
       analysis$score_pairs <- data.frame(group_a = pairs[1, ], group_b = pairs[2, ])
+    }
+    methods <- lapply(analysis$by_method, function(values) {
       for (what in c("scores", "contributions")) {
-        if (is.null(analysis[[what]])) next
+        if (is.null(values[[what]])) next
         for (scope in c("overall", "pairwise")) {
-          analysis[[what]][[scope]] <- lapply(analysis[[what]][[scope]], function(z) {
+          values[[what]][[scope]] <- lapply(values[[what]][[scope]], function(z) {
             names(z) <- as.character(bands)
             z
           })
         }
       }
-    }
-    for (group in c("overall", "pairwise")) {
-      analysis$indices[[group]] <- lapply(analysis$indices[[group]], function(z) {
-        names(z) <- as.character(bands)
-        z
-      })
-    }
-    for (key in names(analysis$indices$pairwise)) {
-      analysis$indices$pairwise[[key]] <- lapply(analysis$indices$pairwise[[key]], function(z) {
-        dimnames(z) <- list(config$pair_labels, config$pair_labels)
-        z
-      })
+
+      for (group in c("overall", "pairwise")) {
+        values$indices[[group]] <- lapply(values$indices[[group]], function(z) {
+          names(z) <- as.character(bands)
+          z
+        })
+      }
+      for (key in names(values$indices$pairwise)) {
+        values$indices$pairwise[[key]] <- lapply(values$indices$pairwise[[key]], function(z) {
+          dimnames(z) <- list(config$pair_labels, config$pair_labels)
+          z
+        })
+      }
+      values
+    })
+    if (length(analysis$exposure)) names(analysis$exposure) <- as.character(bands)
+    # Keep common environments and exposures once, outside method-specific results.
+    if (length(methods) == 1L) {
+      analysis$by_method <- NULL
+      analysis[names(methods[[1L]])] <- methods[[1L]]
+      if (length(analysis$exposure)) analysis$indices$overall$p <- analysis$exposure
+      analysis$exposure <- NULL
+    } else {
+      analysis$by_method <- methods
     }
     if (length(analysis$rank_summary)) {
       names(analysis$rank_summary) <- as.character(bands)
@@ -80,7 +94,7 @@
     case_analyses <- analyses[indices]
     names(case_analyses) <- names(prepared$variables)
     checked <- prepared$checked
-    result <- list(analyses = case_analyses, bands = bands,
+    result <- list(analyses = case_analyses, bands = bands, method = settings$method,
       coords = if (store_input) checked$coords else NULL,
       data = if (store_input) .seg_or_default(prepared$input$data, checked$data) else NULL,
       site = if (store_input) .seg_or_default(prepared$input$site,
@@ -165,6 +179,9 @@
 #'
 #' @param x A `seg_result`.
 #' @param variables Optional names of analyses to extract.
+#' @details For multiple methods, each analysis stores `by_method` with named
+#'   indices, normalizers and optional scores and contributions. Their tables
+#'   include a `method` column. Shared environments and exposure tables appear once.
 #' @param what Table to extract: `"indices"` for overall scalar indices,
 #'   `"pairwise"` for two-group indices, `"exposure"` for focal-group summaries,
 #'   `"env"` for stored local summaries, `"diagnostics"` for per-band status and
@@ -239,6 +256,7 @@ NULL
 #' @method print seg_result
 #' @export
 print.seg_result <- function(x, ...) {
+  cat("Method:", paste(x$method, collapse = ", "), "\n")
   if (!is.null(x$cases)) {
     cat("\nSegregation across", length(x$cases), "cases and",
         length(x$cases[[1L]]$analyses), "variables\n")
@@ -281,6 +299,20 @@ as.data.frame.seg_result <- function(x, row.names = NULL, optional = FALSE,
     out <- .seg_bind_result_rows(blocks)
     rownames(out) <- row.names
     return(out)
+  }
+  if (length(x$method) > 1L && what %in% c("indices", "pairwise", "scores", "contributions")) {
+    blocks <- lapply(x$method, function(method) {
+      one <- x
+      one$method <- method
+      one$analyses <- lapply(x$analyses, function(a) {
+        values <- a$by_method[[method]]
+        a$by_method <- NULL
+        c(a, values)
+      })
+      rows <- as.data.frame(one, what = what, variables = variables, bands = bands)
+      data.frame(method = rep(method, nrow(rows)), rows, check.names = FALSE)
+    })
+    return(.seg_bind_result_rows(blocks))
   }
   extract <- switch(what, indices = .seg_indices_rows,
     pairwise = .seg_pairwise_rows, exposure = .seg_exposure_rows,
@@ -467,7 +499,7 @@ as.data.frame.seg_result <- function(x, row.names = NULL, optional = FALSE,
       statistic = stats$statistic[column], prob = stats$prob[column],
       value = as.vector(mat))))
   }
-  mat <- analysis$indices$overall$p[[b]]
+  mat <- .seg_or_default(analysis$exposure, analysis$indices$overall$p)[[b]]
   if (is.null(mat) || !length(mat)) return(list())
   list(data.frame(base,
     expand.grid(reference = rownames(mat), target = colnames(mat),

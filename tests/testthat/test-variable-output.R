@@ -12,7 +12,7 @@ test_that("variable settings inherit global defaults and override explicitly", {
     if (identical(constructor, seg_continuous)) spec$scores <- c(1, 2, 3)
     inherit <- output_example(list(v = spec), scope = "overall", output = "full",
       keep_scores = TRUE, keep_contributions = TRUE)$analyses$v
-    expect_equal(inherit$settings, list(scope = "overall", output = "full",
+    expect_equal(inherit$settings, list(method = "dispersion", scope = "overall", output = "full",
       keep_scores = TRUE, keep_contributions = TRUE))
     expect_length(inherit$indices$pairwise, 0)
     expect_length(inherit$env, 2)
@@ -22,7 +22,7 @@ test_that("variable settings inherit global defaults and override explicitly", {
     spec$keep_contributions <- FALSE
     override <- output_example(list(v = spec), scope = "overall", output = "full",
       keep_scores = TRUE, keep_contributions = TRUE)$analyses$v
-    expect_equal(override$settings, list(scope = "pairwise", output = "indices",
+    expect_equal(override$settings, list(method = "dispersion", scope = "pairwise", output = "indices",
       keep_scores = FALSE, keep_contributions = FALSE))
     expect_null(override$env)
     expect_null(override$scores)

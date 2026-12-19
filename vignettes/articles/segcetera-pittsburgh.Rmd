@@ -1,8 +1,8 @@
 ---
-title: "segcetera + tidycensus: Racial segregation in Pittsburgh"
+title: "segcetera + tidycensus: Measuring racial segregation with Census blocks"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{segcetera + tidycensus: Racial segregation in Pittsburgh}
+  %\VignetteIndexEntry{segcetera + tidycensus: Measuring racial segregation with Census blocks}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -16,9 +16,11 @@ knitr::opts_chunk$set(
 
 # Introduction
 
-How much of the racial segregation we observe in Pittsburgh at a scale of 500 m is still apparent at 4 km? In Figures 8 and 9 of [Reardon et al. (2008)](https://doi.org/10.1353/dem.0.0019), we can get a sense of this by comparing maps of the percentage of Black residents in local environments of these two sizes.
+Suppose we want to measure racial segregation in a U.S. metropolitan area. We're interested in segregation among several groups taken together, but we'd also like to know which pairs of groups are most segregated from one another. Do we get the same answer when we look at the immediate vicinity of each block as we do when we look several kilometers out?
 
-Here we'll make a similar comparison using 2000 Census blocks. We'll calculate segregation for four groups together and for each of the six pairs of groups. That gives us Black-White segregation as a matter of course.
+We can use `tidycensus` to download block boundaries and population counts for the counties that make up the metropolitan area. Once we have the blocks together in a single `sf` object, we can calculate segregation for all four groups and each of the six pairs at several scales in one call to `seg()`.
+
+Here we'll use Pittsburgh in 2000 as an example. In Figures 8 and 9, [Reardon et al. (2008)](https://doi.org/10.1353/dem.0.0019) map the percentage of Black residents in local environments with radii of 500 m and 4 km. We'll make a similar comparison for each of the four groups.
 
 To follow along, install `tidycensus` and configure a [Census API key](https://api.census.gov/data/key_signup.html) as `CENSUS_API_KEY`. To run the downloads and analysis when knitting the article, set `Sys.setenv(SEG_RUN_EXTERNAL_VIGNETTES = "true")` first.
 
@@ -107,10 +109,9 @@ local_maps <- st_as_sf(result, bands = c(500, 4000)) |>
   )
 
 ggplot(local_maps) +
-  geom_sf(aes(fill = value, color = value), linewidth = 0.1) +
+  geom_sf(aes(fill = value, color = after_scale(fill)), linewidth = 0.1) +
   facet_grid(category ~ band, labeller = labeller(band = function(x) paste(x, "m"))) +
   scale_fill_viridis_c(
-    aesthetics = c("fill", "colour"),
     transform = "sqrt",
     breaks = c(0, 0.01, 0.05, 0.1, 0.25, 0.5, 1),
     limits = c(0, 1),
@@ -131,10 +132,9 @@ local_maps |>
   ungroup() |>
   filter(category == "Black") |>
   ggplot() +
-  geom_sf(aes(fill = black_share, color = black_share), linewidth = 0.1) +
+  geom_sf(aes(fill = black_share, color = after_scale(fill)), linewidth = 0.1) +
   facet_wrap(~band, labeller = as_labeller(function(x) paste(x, "m"))) +
   scale_fill_gradient(
-    aesthetics = c("fill", "colour"),
     low = "white", high = "black", limits = c(0, 1),
     labels = function(x) paste0(round(100 * x), "%"),
     na.value = "grey80"

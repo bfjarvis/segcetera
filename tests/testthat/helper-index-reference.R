@@ -1,5 +1,5 @@
 # Independent nominal formulas applied to stored local compositions.
-categorical_reference <- function(counts, local) {
+categorical_reference <- function(counts, local, method = "dispersion") {
   counts <- as.matrix(counts)
   local <- as.matrix(local)
   scalar <- function(n, p) {
@@ -8,10 +8,21 @@ categorical_reference <- function(counts, local) {
     n <- n[keep, , drop = FALSE]; p <- p[keep, , drop = FALSE]
     p <- p / rowSums(p)
     mass <- mass[keep]; alpha <- mass / sum(mass)
-    shares <- colSums(n) / sum(n)
+    shares <- if (method == "dispersion") colSums(alpha * p) else colSums(n) / sum(n)
     entropy <- function(v) -sum(v[v > 0] * log(v[v > 0]))
     e <- entropy(shares); diversity <- sum(shares*(1-shares))
     active <- shares > 0
+    if (method == "divergence") {
+      ratio <- sweep(p[, active, drop = FALSE], 2, shares[active], "/")
+      kl <- p[, active, drop = FALSE] * log(ratio)
+      kl[ratio == 0] <- 0
+      return(list(
+        d = sum(alpha * rowSums(abs(sweep(p, 2, shares)))) / (2 * diversity),
+        r = sum(alpha * rowSums(sweep(p, 2, shares)^2)) / diversity,
+        h = sum(alpha * rowSums(kl)) / e,
+        s = sum(alpha * (rowMeans(ratio) - exp(rowMeans(log(ratio)))))
+      ))
+    }
     list(d = sum(alpha*rowSums(abs(sweep(p, 2, shares))))/(2*diversity),
          r = 1-sum(alpha*rowSums(p*(1-p)))/diversity,
          h = 1-sum(alpha*apply(p, 1, entropy))/e,
