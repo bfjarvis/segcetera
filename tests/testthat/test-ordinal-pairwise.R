@@ -36,7 +36,7 @@ test_that("two ordinal categories yield the corresponding two-group indices", {
     education = seg_ordinal(vars = c("low", "high"))),
     bands = c(0, 2.5), scope = scope)
   both <- run("both")$analyses$education
-  for (key in c("h", "r", "s", "d")) {
+  for (key in c("h", "r", "s")) {
     expect_equal(unname(both$indices$overall[[key]]),
       vapply(both$indices$pairwise[[key]], function(z) unname(z["low", "high"]),
         numeric(1)), ignore_attr = TRUE)

@@ -12,6 +12,7 @@ seg(
   case = NULL,
   weight = NULL,
   measures = "all",
+  method = "dispersion",
   bands = NULL,
   kernel = c("biweight", "uniform", "inverse", "exponential"),
   power = 3,
@@ -95,7 +96,16 @@ are supplied; count specifications always use their own row totals.}
 \item{measures}{A character vector naming measures to compute: "all",
 "exposure", "information", "diversity", "dissimilarity", or "square_root".
 `"all"` includes all five families. Aliases `"relative_diversity"` and
-`"variance_ratio"` select diversity.}
+`"variance_ratio"` select diversity. Dissimilarity applies to categorical
+overall indices and to pairwise comparisons for every variable type.}
+
+\item{method}{One or more of `"dispersion"` (default), `"variation_ratio"`,
+and `"divergence"`, or `"all"`. Dispersion measures variation around the
+population-weighted mean local composition. Variation ratios compare
+average local variation with regional variation (the earlier calculation).
+Divergence averages discrepancies from regional composition. The last two
+methods share regional dissimilarity. Methods agree for conventional units
+and share neighborhoods, exposures, and rank summaries.}
 
 \item{bands}{Neighborhood thresholds. Omit for conventional units (band zero).
 With `neighbors = "radius"`, these
@@ -187,7 +197,8 @@ This global default can be overridden per variable. Shared input geometry,
 coordinates, data, and population are retained once if any variable stores
 environments.}
 
-\item{keep_scores}{Logical. Retain per-location H/R/S local variation and
+\item{keep_scores}{Logical. Retain per-location H/R/S variation
+(regional tangent gaps for `method = "divergence"`) and
 D discrepancies, for the requested measures and scopes. Extract with
 `as.data.frame(result, what = "scores")`.}
 
@@ -195,8 +206,9 @@ D discrepancies, for the requested measures and scopes. Extract with
 contributions, extracted with `what = "contributions"`. They sum to the
 corresponding regional index, using original focal-population weights and
 pair-specific weights for pairwise results. Both retention options default
-to `FALSE` and work independently of `output`; only requested arrays are
-allocated. Exposure and rank profiles have separate output.
+to `FALSE` and work independently of `output`. Dispersion D temporarily
+needs reporting-group shares by site and band, reusing stored shares when
+available. Exposure and rank profiles have separate output.
 Retention memory grows with locations, bands, requested scalar measures,
 and group pairs; each enabled option stores its own arrays.
 Both retention options can be overridden per variable, including by `FALSE`.}

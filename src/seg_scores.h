@@ -77,21 +77,20 @@ inline Scores seg_index_normalizers(const Vector& P, int K) {
   return out;
 }
 
-// W = diag(1, 1/2, 2, 1/2) preserves the documented ordered-score units.
-inline Scores seg_cdf_scores(double C, double Q, const Selection& selected) {
-  C = std::max(0.0, std::min(1.0, C));
-  const std::array<double, 2> p{C, 1 - C}, P{Q, 1 - Q};
-  Scores a = seg_local_scores(p, P, selected, 2);
-  a[Diversity] *= 0.5;
-  a[Root] = C > 0 && C < 1 ? 2 * a[Root] : 0;
-  a[Dissimilarity] *= 0.5;
+// Ordered scores use binary variation at each cumulative threshold.
+inline Scores seg_cdf_scores(double C, const Selection& selected) {
+  C = std::clamp(C, 0.0, 1.0);
+  Scores a{};
+  if (selected[Information]) a[Information] = seg_entropy_term(C) + seg_entropy_term(1-C);
+  if (selected[Diversity]) a[Diversity] = C*(1-C);
+  if (selected[Root]) a[Root] = 2*std::sqrt(C*(1-C));
   return a;
 }
 
 inline double seg_cdf_score(double C, int family) {
   Selection selected{};
   selected[family] = true;
-  return seg_cdf_scores(C, 0.5, selected)[family];
+  return seg_cdf_scores(C, selected)[family];
 }
 
 // Integral from 0 to c of seg_E((u, 1-u)); symmetry stabilizes the endpoints.
@@ -139,10 +138,6 @@ inline double seg_mean_linear_score(double a, double b, int family) {
                 std::cos(2*angle)*one_minus_sinc)/width;
 }
 
-inline double seg_mean_linear_absolute(double a, double b) {
-  if (a*b >= 0) return (std::abs(a)+std::abs(b))/2;
-  return (a*a+b*b)/(2*(std::abs(a)+std::abs(b)));
-}
 
 inline Scores seg_integrate_linear_scores(double C_left, double C_right,
     double Q_left, double Q_right, const Selection& selected) {
@@ -151,13 +146,48 @@ inline Scores seg_integrate_linear_scores(double C_left, double C_right,
   if (width <= 0) return a;
   for (int f : {Information, Diversity, Root}) if (selected[f])
     a[f] = width * seg_mean_linear_score(C_left, C_right, f);
-  if (selected[Dissimilarity]) a[Dissimilarity] = width *
-    seg_mean_linear_absolute(C_left-Q_left, C_right-Q_right);
   return a;
 }
 
 inline void seg_add_scores(Scores& out, const Scores& a) {
   for (int f : {Information, Diversity, Root, Dissimilarity}) out[f] += a[f];
+}
+// Divergence = regional tangent height minus local variation. Precompute
+// the height as a linear function of local probability masses, so an exact
+// income distribution only visits its own nonzero values.
+template<class Vector>
+inline std::vector<Scores> seg_tangent(int type, const Vector& P, int K,
+    const std::vector<double>& Q, const Vector& z, const Scores& ref) {
+  const int m = P.size();
+  std::vector<Scores> coef(m);
+  Scores slope{}, center{};
+  for (int g=m-1; g>=0; --g) {
+    if (type == Categorical) {
+      if (P[g] <= 0) continue;
+      coef[g][Information] = -std::log(P[g]);
+      coef[g][Diversity] = 1-2*P[g];
+      coef[g][Root] = ref[Root]/(K*P[g]);
+    } else if (type == ContinuousIntervals) {
+      // Integration by parts: integral V'(q)(C(q)-q) dq =
+      // -sum_g (p_g-P_g) mean_g(V), since C is linear within a bin.
+      for (int f : {Information, Diversity, Root})
+        coef[g][f] = -seg_mean_linear_score(g ? Q[g-1] : 0, Q[g], f);
+    } else {
+      // Mass at g enters every cumulative share from cutoff g onward.
+      const double q = Q[g];
+      if (g+1<m && q>0 && q<1) {
+        const double w = type == Ordinal ? 1 : z[g+1]-z[g];
+        slope[Information] += w*(std::log1p(-q)-std::log(q));
+        slope[Diversity] += w*(1-2*q);
+        slope[Root] += w*(1-2*q)/std::sqrt(q*(1-q));
+      }
+      coef[g] = slope;
+    }
+    for (int f : {Information, Diversity, Root}) center[f] += P[g]*coef[g][f];
+  }
+  for (auto& row : coef)
+    for (int f : {Information, Diversity, Root}) row[f] += ref[f]-center[f];
+  return coef;
 }
 } // namespace seg_scores
 #endif

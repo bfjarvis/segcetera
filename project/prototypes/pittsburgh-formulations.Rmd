@@ -1,0 +1,241 @@
+---
+title: "Regional or experienced composition? Segregation profiles for Pittsburgh"
+output:
+  html_document:
+    toc: true
+    code_folding: hide
+params:
+  result_file: null
+---
+
+```{r setup, include=FALSE}
+library(segcetera)
+library(dplyr)
+library(ggplot2)
+knitr::opts_chunk$set(message = FALSE, warning = FALSE, fig.width = 10, dpi = 120)
+```
+
+How much does the reference population matter? We compare 59,738 blocks in the seven-county Pittsburgh metropolitan area using the 2000 Census. The divergence and experienced indices usually track each other closely. Even so, they can change which pair appears most segregated.
+
+# Data and neighborhoods
+
+We follow the segcetera + tidycensus example, using non-Hispanic White, Black, and Asian residents (including Native Hawaiian and Other Pacific Islander residents in the Asian group) and Hispanic residents of any race. We use the Auckland comparison's biweight power of 3 throughout, rather than the Pittsburgh mapping example's power of 2. Radii run from 0 to 20 km by 500 m. The default representative point lies on each block's surface.
+
+Knitting from scratch requires a Census API key. To reuse an existing run, supply the path to its saved `seg_result` as the `result_file` parameter.
+
+```{r data}
+group_cols <- c("White", "Black", "Asian", "Hispanic")
+bands <- seq(0, 20000, by = 500)
+```
+
+```{r census, eval=is.null(params$result_file)}
+library(tidycensus)
+library(sf)
+counties <- c("003", "005", "007", "019", "051", "125", "129")
+
+get_blocks <- function(county) {
+  get_decennial(
+    geography = "block", year = 2000, sumfile = "sf1",
+    state = "PA", county = county, geometry = TRUE, output = "wide",
+    variables = c(
+      White = "P004005", Black = "P004006", Asian = "P004008",
+      NHPI = "P004009", Hispanic = "P004002"
+    )
+  )
+}
+
+pittsburgh <- lapply(counties, get_blocks) |>
+  bind_rows() |>
+  mutate(Asian = Asian + NHPI) |>
+  select(GEOID, White, Black, Asian, Hispanic) |>
+  st_transform(26917)
+
+result <- seg(
+  pittsburgh,
+  variables = list(race = seg_categorical(vars = group_cols)),
+  bands = bands,
+  neighbors = "radius",
+  kernel = "biweight",
+  power = 3,
+  scope = "both",
+  measures = "all",
+  method = "variation_ratio",
+  output = "full"
+)
+```
+
+```{r check-input, include=FALSE}
+if (!is.null(params$result_file)) result <- readRDS(params$result_file)
+stopifnot(identical(result$bands, bands), result$power == 3,
+          result$kernel == "biweight", !anyDuplicated(result$data$GEOID))
+```
+
+# Computing the indices
+
+We use the same local shares for all three formulations. For each pair we keep only blocks with positive focal population in that pair, weight by that population, and divide local shares by the pair's combined local share. We average these conditional compositions to get the pair's experienced reference. The overall calculation uses all four groups.
+
+```{r comparison}
+variation <- function(p) {
+  # One row per population distribution.
+  log_p <- log(p)
+  log_p[p == 0] <- 0
+  cbind(
+    R = rowSums(p * (1 - p)),
+    H = -rowSums(p * log_p),
+    S = exp(rowMeans(log(p)))
+  )
+}
+
+compare <- function(N, local) {
+  focal <- rowSums(N)
+  keep <- focal > 0
+  w <- focal[keep] / sum(focal)
+  p <- local[keep, , drop = FALSE]
+  p <- p / rowSums(p)
+  P <- colSums(N) / sum(N)
+  mu <- colSums(w * p)
+  stopifnot(all(is.finite(p)), all(P > 0), all(mu > 0))
+
+  average <- colSums(w * variation(p))
+  reduction <- function(r) {
+    d <- sum(w * abs(sweep(p, 2, r))) / (2 * sum(r * (1 - r)))
+    c(D = d, 1 - average / variation(rbind(r))[1, ])
+  }
+
+  divergence <- function(r) {
+    delta <- sweep(p, 2, r)
+    ratio <- sweep(p, 2, r, "/")
+    terms <- p * log(ratio)
+    terms[p == 0] <- 0
+    v <- variation(rbind(r))[1, ]
+    c(D = sum(w * abs(delta)) / (2 * v[["R"]]),
+      R = sum(w * delta^2) / v[["R"]],
+      H = sum(w * terms) / v[["H"]],
+      S = sum(w * (rowMeans(ratio) - exp(rowMeans(log(ratio))))))
+  }
+
+  original <- reduction(P)
+  experienced <- divergence(mu)
+  stopifnot(max(abs(experienced - reduction(mu))) < 1e-10)
+  data.frame(index = names(original), Original = original,
+             Divergence = divergence(P), Experienced = experienced,
+             shift = max(abs(mu - P)), row.names = NULL)
+}
+
+groups <- c(list(group_cols), combn(group_cols, 2, simplify = FALSE))
+names(groups) <- c("Overall", vapply(groups[-1], paste, "", collapse = "-"))
+
+profiles <- bind_rows(lapply(names(groups), function(label) {
+  cols <- groups[[label]]
+  N <- as.matrix(result$data[, cols])
+  bind_rows(lapply(seq_along(result$bands), function(b) {
+    local <- result$analyses$race$env[[b]][, cols]
+    data.frame(comparison = label, band = result$bands[b], compare(N, local))
+  }))
+})) |>
+  mutate(gap = Experienced - Divergence,
+         comparison = factor(comparison, levels = names(groups)))
+
+engine <- bind_rows(
+  as.data.frame(result, what = "indices") |> mutate(comparison = "Overall"),
+  as.data.frame(result, what = "pairwise") |>
+    mutate(comparison = paste(group_a, group_b, sep = "-"))
+) |>
+  mutate(index = recode(measure, dissimilarity = "D", diversity = "R",
+                        information = "H", square_root = "S"))
+checked <- left_join(profiles, engine, by = c("band", "comparison", "index"))
+stopifnot(nrow(checked) == 41 * 7 * 4,
+          max(abs(checked$value - checked$Original)) < 1e-10,
+          max(abs(checked$gap[checked$band == 0])) < 1e-10)
+```
+
+The original calculation agrees with `seg()` for all `r nrow(checked)` values. At zero radius all three formulations agree. The two ways of computing experienced R, H and S (variation reduction and divergence) also agree to within $10^{-10}$.
+
+# Four groups together
+
+```{r curves,fig.height=6}
+curves <- profiles |>
+  tidyr::pivot_longer(Original:Experienced, names_to = "formulation",
+                      values_to = "value") |>
+  mutate(formulation = factor(formulation, c("Original", "Divergence", "Experienced")),
+         index = factor(index, c("D", "R", "H", "S")))
+
+plot_profiles <- function(x) {
+  ggplot(x, aes(band / 1000, value, color = formulation, linetype = formulation)) +
+    geom_hline(yintercept = 0, color = "grey75") +
+    geom_line(linewidth = 0.8) +
+    scale_color_manual(values = c("#B74724", "#16588A", "#008568")) +
+    scale_linetype_manual(values = c("solid", "longdash", "dotted")) +
+    labs(x = "Bandwidth (km)", y = "Segregation", color = NULL, linetype = NULL) +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+}
+
+plot_profiles(filter(curves, comparison == "Overall")) +
+  facet_wrap(~index, scales = "free_y", labeller = as_labeller(c(
+    D = "Dissimilarity", R = "Relative diversity",
+    H = "Information theory", S = "Square root"
+  )))
+```
+
+The original relative diversity index first turns negative at 15.5 km. At 20 km the two alternatives remain positive, though the experienced value is about 10% lower than the divergence value.
+
+```{r overall-table}
+profiles |>
+  filter(comparison == "Overall", band %in% c(0, 4000, 20000)) |>
+  select(band, index, Original, Divergence, Experienced, gap) |>
+  knitr::kable(digits = 5)
+```
+
+# Six pairs
+
+The columns show D, R, H and S, respectively. All panels use a common vertical scale. The original and divergence curves for D coincide.
+
+```{r pairs,fig.height=12}
+plot_profiles(filter(curves, comparison != "Overall")) +
+  facet_grid(comparison ~ index) +
+  theme(strip.text.y = element_text(angle = 0))
+```
+
+# How far apart are the alternatives?
+
+Positive differences indicate higher segregation using the experienced composition. Each panel has its own vertical scale.
+
+```{r differences,fig.height=7}
+profiles |>
+  ggplot(aes(band / 1000, gap, color = comparison)) +
+  geom_hline(yintercept = 0, color = "grey60") +
+  geom_line(linewidth = 0.8) +
+  facet_wrap(~index, scales = "free_y") +
+  scale_color_manual(values = c("#171717", "#0072B2", "#009E73", "#CC79A7",
+                                "#D55E00", "#8053A0", "#A6761D")) +
+  labs(x = "Bandwidth (km)", y = "Experienced minus divergence", color = NULL) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+Maximum absolute differences across the 41 bandwidths:
+
+```{r max-table}
+profiles |>
+  group_by(comparison, index) |>
+  summarize(max_gap = max(abs(gap)), .groups = "drop") |>
+  tidyr::pivot_wider(names_from = index, values_from = max_gap) |>
+  select(comparison, D, R, H, S) |>
+  knitr::kable(digits = 5)
+```
+
+# Which pair is most segregated?
+
+At 3 km, White-Black dissimilarity is highest against regional composition. Black-Asian dissimilarity is highest against experienced composition. The table lists every change in the leading pair. Adjacent bandwidths describe the same city and are closely related.
+
+```{r ranking}
+profiles |>
+  filter(comparison != "Overall", band > 0) |>
+  group_by(index, band) |>
+  summarize(regional_pair = comparison[which.max(Divergence)],
+            experienced_pair = comparison[which.max(Experienced)],
+            .groups = "drop") |>
+  filter(regional_pair != experienced_pair) |>
+  knitr::kable()
+```

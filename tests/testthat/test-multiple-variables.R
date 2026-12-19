@@ -14,7 +14,6 @@ ordered_reference <- function(counts, local, type, scores = seq_len(ncol(counts)
     cq <- q[-length(q)]
     cp <- t(apply(p, 1, cumsum))[, -length(q), drop = FALSE]
     out <- vapply(functions, function(f) 1-sum(alpha*rowSums(f(cp)))/sum(f(cq)), numeric(1))
-    out["d"] <- sum(alpha*rowSums(abs(sweep(cp, 2, cq)))) / (2*sum(cq*(1-cq)))
     return(out)
   }
   if (type == "continuous") {
@@ -24,8 +23,6 @@ ordered_reference <- function(counts, local, type, scores = seq_len(ncol(counts)
     out <- vapply(functions, function(f) {
       1-sum(alpha*as.vector(f(cp) %*% width))/sum(width*f(cq))
     }, numeric(1))
-    out["d"] <- sum(alpha*as.vector(abs(sweep(cp,2,cq)) %*% width)) /
-      (2*sum(width*cq*(1-cq)))
     return(out)
   }
   knots <- c(0, q)
@@ -44,21 +41,6 @@ ordered_reference <- function(counts, local, type, scores = seq_len(ncol(counts)
     }, numeric(1))
     1-sum(alpha*values)/integrate(f,0,1,rel.tol=1e-10)$value
   }, numeric(1))
-  distance <- vapply(seq_len(nrow(p)), function(i) {
-    cumulative <- c(0,cumsum(p[i,]))
-    cumulative[length(cumulative)] <- 1
-    sum(vapply(seq_len(ncol(p)), function(k) {
-      g <- function(x) cumulative[k] + (x-knots[k])/diff(knots[k:(k+1)]) *
-        diff(cumulative[k:(k+1)])
-      a <- cumulative[k]-knots[k]; b <- cumulative[k+1]-knots[k+1]
-      breaks <- knots[k:(k+1)]
-      if (a*b<0) breaks <- sort(c(breaks,knots[k]+diff(breaks)*abs(a)/(abs(a)+abs(b))))
-      sum(vapply(seq_len(length(breaks)-1), function(j)
-        integrate(function(x) abs(g(x)-x),breaks[j],breaks[j+1],
-                  abs.tol=1e-10,rel.tol=1e-9)$value,numeric(1)))
-    },numeric(1)))
-  },numeric(1))
-  out["d"] <- 3*sum(alpha*distance)
   out
 }
 
@@ -77,8 +59,9 @@ test_that("categorical measures match independent formulas across spatial option
       for (key in c("d","h","r","s")) {
         expect_lte(abs(unname(result$analyses$first$indices$overall[[key]][band])-
                          reference$overall[[key]]), 1e-12)
-        expect_equal(result$analyses$first$indices$pairwise[[key]][[band]],
-                     reference$pairwise[[key]][[1]], tolerance=1e-12)
+        error <- result$analyses$first$indices$pairwise[[key]][[band]] -
+          reference$pairwise[[key]][[1]]
+        expect_lte(max(abs(error[upper.tri(error)])), 1e-12)
       }
       expect_equal(result$analyses$first$indices$overall$p[[band]],
                    reference$overall$p[[1]], tolerance=1e-12)
@@ -99,7 +82,7 @@ test_that("ordinal, grouped, and empirical calculators match independent referen
     g=seg_continuous(representation = "intervals", vars=colnames(counts),
       summary=list(probs=head(cumsum(colSums(counts))/sum(counts),-1))),
                     c=seg_continuous(vars=colnames(counts),scores=c(-5,0,1,100)))
-  result <- seg(d,coords=c("x","y"),variables=variables,bands=2.5)
+  result <- seg(d,coords=c("x","y"),variables=variables,bands=2.5,method="variation_ratio")
   for (v in names(variables)) {
     reference <- ordered_reference(counts,local,c(o="ordinal",g="grouped",c="continuous")[[v]])
     for (key in names(reference)) expect_equal(
@@ -157,9 +140,10 @@ test_that("two-category ordinal measures reduce to binary categorical measures",
   d <- data.frame(x=1:3,y=0,a=c(80,60,10),b=c(20,40,90))
   result <- seg(d,coords=c("x","y"),variables=list(
     cat=seg_categorical(vars=c("a","b")),ord=seg_ordinal(vars=c("a","b"))),bands=0)
-  expect_equal(result$analyses$cat$indices$overall,result$analyses$ord$indices$overall,
-               tolerance=1e-12)
-  expect_equal(unname(result$analyses$ord$indices$overall$d),8/15)
+  ord <- result$analyses$ord$indices
+  expect_null(ord$overall$d)
+  expect_equal(result$analyses$cat$indices$overall[names(ord$overall)], ord$overall)
+  expect_equal(ord$pairwise$d[[1]][1, 2], 8/15)
 })
 
 test_that("proportional subdivision of a continuous interval preserves the interpolant", {
@@ -214,11 +198,11 @@ test_that("deterministic new-interface calls do not create an RNG state", {
 test_that("single populated intervals and near-endpoint grouped integrals are stable", {
   d <- data.frame(x=1:3,y=0,a=c(1,4,2),b=0)
   expect_warning(r <- seg(d,coords=c("x","y"),variables=list(v=seg_continuous(representation = "intervals", vars=c("a","b"), summary=list(probs=c(.25,.5,.75)))),bands=2), "Interval summary interpolation")
-  expect_equal(as.data.frame(r)$value,rep(0,4),tolerance=1e-12)
+  expect_equal(as.data.frame(r)$value,rep(0,3),tolerance=1e-12)
   d$a <- c(1e-8,2e-8,3e-8); d$b <- c(1,2,3)
   d$c <- c(1e8,2e8,3e8)
   expect_warning(r <- seg(d,coords=c("x","y"),variables=list(v=seg_continuous(representation = "intervals", vars=c("a","b","c"), summary=list(probs=c(.25,.5,.75)))),bands=2), "Interval summary interpolation")
-  expect_equal(as.data.frame(r)$value,rep(0,4),tolerance=1e-10)
+  expect_equal(as.data.frame(r)$value,rep(0,3),tolerance=1e-10)
 })
 
 test_that("mixed SF results, compact output, and search backends work together", {
