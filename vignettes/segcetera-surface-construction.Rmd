@@ -20,7 +20,7 @@ knitr::opts_chunk$set(
 
 # Introduction
 
-When `seg_measure()` is called with `surface = "grid"` or `surface = "pycno"`,
+When `seg()` is called with `surface = "grid"` or `surface = "pycno"`,
 polygon counts are first moved to a regular square grid. This vignette walks
 through that step with small examples. The goal is to make clear what happens
 when every polygon receives grid cells directly, and what happens when one or
@@ -496,13 +496,13 @@ fallback_surface |>
   )
 ```
 
-# Using the Surface in seg_measure()
+# Using the Surface in seg()
 
-In ordinary use, call `seg_measure()` directly. The same surface construction is used
+In ordinary use, call `seg()` directly. The same surface construction is used
 internally before local environments and segregation indices are calculated.
 
 ```{r segcetera-surface-call}
-grid_result <- seg_measure(
+grid_result <- seg(
   fallback_case[, c("A", "B")],
   variables = list(groups = seg_categorical(vars = c("A", "B"))),
   surface = "grid",
@@ -512,7 +512,7 @@ grid_result <- seg_measure(
   output = "full"
 )
 
-pycno_result <- seg_measure(
+pycno_result <- seg(
   fallback_case[, c("A", "B")],
   variables = list(groups = seg_categorical(vars = c("A", "B"))),
   surface = "pycno",
@@ -524,7 +524,7 @@ pycno_result <- seg_measure(
   converge = 1
 )
 
-income_surface <- seg_measure(
+income_surface <- seg(
   fallback_case,
   variables = list(income = seg_continuous(
     vars = c("A", "B"),

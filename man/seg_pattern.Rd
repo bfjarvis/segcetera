@@ -76,9 +76,10 @@ A data frame with one row per retained location and its assigned
   Score 1 pairs the highest-utility location with the lowest-ranked agent.
 }
 \description{
-Simulates agents with lognormal resources and associated status and group
-labels, along with candidate residential locations.
-Agents and locations are matched one-to-one by rank score.
+Simulates geographic distributions for a population with lognormal resources
+and associated status and group labels. The population composition can be
+varied, and the segregation patterns can vary in terms of evenness,
+clustering, concentration, and centrality.
 }
 \details{
 The mean and Gini are distribution parameters; realized sample

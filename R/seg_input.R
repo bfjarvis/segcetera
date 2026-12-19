@@ -1,7 +1,48 @@
 # Resolve optional values without evaluating the fallback unless needed.
 .seg_or_default <- function(x, default) if (is.null(x)) default else x
 
-# Shared by seg_measure() and seg_default_bands() to align attributes with one
+# Supplies validated cell addresses for seg() and seg_choose_backend() through
+# .seg_choose_backend(). Missing cells retain zero population in the offset backend.
+# Coordinates and optional spacing arrive checked. Non-strict calls return NULL
+# for other layouts during automatic selection.
+.seg_grid_layout <- function(coords, size = NULL, strict = TRUE) {
+  if (is.null(size)) {
+    size <- vapply(seq_len(2), function(j) {
+      values <- sort(unique(coords[, j]))
+      gaps <- diff(values)
+      if (!length(gaps)) return(NA_real_)
+      # Refine the smallest gap over the full span to avoid cumulative roundoff.
+      span <- values[length(values)] - values[1]
+      span / round(span / min(gaps))
+    }, numeric(1))
+    size[is.na(size)] <- if (all(is.na(size))) 1 else size[!is.na(size)][1]
+  } else size <- rep_len(as.numeric(size), 2L)
+  origin <- apply(coords, 2, min)
+  indices <- matrix(0L, nrow(coords), 2L)
+  for (j in seq_len(2)) {
+    position <- (coords[, j] - origin[j]) / size[j]
+    index <- round(position)
+    tolerance <- 8 * .Machine$double.eps *
+      pmax(abs(coords[, j]), abs(origin[j]), size[j])
+    if (any(!is.finite(index)) || any(index > .Machine$integer.max - 1) ||
+        any(abs(coords[, j] - (origin[j] + index * size[j])) > tolerance)) {
+      if (!strict) return(NULL)
+      stop("search = 'grid' requires an axis-aligned rectangular lattice; ",
+           "supply its cell dimensions with 'grid_size', or use 'boost'/'brute'",
+           call. = FALSE)
+    }
+    if (length(unique(index)) != length(unique(coords[, j]))) {
+      if (!strict) return(NULL)
+      stop("Distinct coordinates map to the same grid cell; use 'boost' or 'brute'",
+           call. = FALSE)
+    }
+    indices[, j] <- as.integer(index)
+  }
+  list(col = indices[, 1], row = indices[, 2], size = size,
+       dimensions = as.integer(apply(indices, 2, max) + 1), origin = origin)
+}
+
+# Shared by seg() and seg_default_bands() to align attributes with one
 # coordinate pair per observation. Also handles optional network coordinates.
 .seg_geometry <- function(x, data, coords, polygon_points = "point_on_surface") {
   if (inherits(x, "sf")) {
@@ -38,26 +79,7 @@
   list(coords = xy, data = source, geometry = geometry, crs = crs)
 }
 
-# Resolves the common population for seg_measure() radius analyses. When no weights
-# are supplied, infer them from variable counts or weights that agree by row.
-.seg_population <- function(population, variables, data, count_data) {
-  n <- nrow(data)
-  if (!is.null(population)) return(.seg_mass(population, data, n))
-  candidates <- Map(function(spec, counts) {
-    if (!is.null(counts)) rowSums(counts) else
-      if (!is.null(spec$weights)) .seg_mass(spec$weights, data, n) else NULL
-  }, variables, count_data)
-  candidates <- Filter(Negate(is.null), candidates)
-  if (!length(candidates)) return(rep(1, n))
-  first <- candidates[[1L]]
-  if (!all(vapply(candidates, function(z) isTRUE(all.equal(z, first,
-                    check.attributes = FALSE)), logical(1))))
-    stop("Variable populations differ; supply the common neighborhood 'population' explicitly",
-         call. = FALSE)
-  first
-}
-
-# Shared by seg_measure(), seg_default_bands(), and seg_network() to resolve
+# Shared by seg(), seg_default_bands(), and seg_network() to resolve
 # column names or positions consistently while preserving table dimensions.
 .seg_select <- function(data, columns) {
   if (is.character(columns)) {
@@ -75,7 +97,7 @@
 }
 
 # Resolves row-aligned weights from a vector, a column, or a trusted default.
-# Used by seg_measure() for population mass and by seg_default_bands() for sampling.
+# Used by seg() for population mass and by seg_default_bands() for sampling.
 .seg_mass <- function(value, data, n, default = rep(1, n)) {
   if (is.null(value)) return(default)
   if (is.character(value) && length(value) == 1L)
@@ -88,7 +110,7 @@
   as.numeric(value)
 }
 
-# Keeps retention checks consistent between seg_measure() and the three variable
+# Keeps retention checks consistent between seg() and the three variable
 # constructors. Only a per-variable setting can use NULL to inherit.
 .seg_validate_retention <- function(keep_scores, keep_contributions,
                                       allow_null = FALSE) {

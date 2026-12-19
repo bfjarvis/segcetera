@@ -1,7 +1,7 @@
 output_example <- function(variables, ...) {
   d <- data.frame(x = 1:4, y = 0, a = c(4, 2, 1, 0), b = c(0, 2, 3, 4),
     c = c(1, 1, 1, 1), value = c(1, 2, 5, 10))
-  seg_measure(d, variables, coords = c("x", "y"), bands = c(0, 2.5),
+  seg(d, variables, coords = c("x", "y"), bands = c(0, 2.5),
     population = rowSums(d[c("a", "b", "c")]), ...)
 }
 
@@ -86,7 +86,7 @@ test_that("variable output overrides control geometry and surface recompilation"
   for (surface in c("raw", "grid")) {
     args <- if (surface == "grid")
       list(celldim = .5, surface_geometry = "points") else list()
-    result <- do.call(seg_measure, c(list(x = x, variables = specs, bands = 1.5,
+    result <- do.call(seg, c(list(x = x, variables = specs, bands = 1.5,
       surface = surface, output = "localenv"), args))
     expect_equal(result$analyses$stored$settings$output, "full")
     expect_equal(result$analyses$lean$settings$output, "indices")
@@ -96,7 +96,7 @@ test_that("variable output overrides control geometry and surface recompilation"
     expect_equal(unique(spatial$variable), "stored")
     expect_equal(length(result$geometry), nrow(result$coords))
     specs$stored$output <- "indices"
-    lean <- do.call(seg_measure, c(list(x = x, variables = specs, bands = 1.5,
+    lean <- do.call(seg, c(list(x = x, variables = specs, bands = 1.5,
       surface = surface, output = "full"), args))
     expect_null(lean$coords)
     expect_null(lean$geometry)
@@ -146,7 +146,7 @@ test_that("pairwise-only ordered input preserves exposure independently", {
 test_that("network extraction retains keys for variable-specific local output", {
   d <- data.frame(node = c("c", "a", "b"), a = c(0, 2, 1), b = c(2, 0, 1))
   net <- seg_network(data.frame(from = c("a", "b"), to = c("b", "c")))
-  result <- seg_measure(d, list(
+  result <- seg(d, list(
     scores = seg_categorical(vars = c("a", "b"), keep_scores = TRUE),
     env = seg_ordinal(vars = c("a", "b"), output = "localenv")),
     network = net, node_id = "node", bands = 1)

@@ -1,0 +1,597 @@
+---
+title: "Choosing a radius-search backend"
+subtitle: "Timing brute, Boost, and grid offsets across point layouts"
+params:
+  run: ""
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    embed-resources: true
+    code-fold: true
+    theme: cosmo
+    lightbox: true
+    fig-cap-location: bottom
+include-in-header:
+  text: |
+    <style>table td { overflow-wrap: anywhere; }</style>
+execute:
+  echo: false
+  message: false
+  warning: true
+  cache: false
+---
+
+## Purpose
+
+This report compares end-to-end radius calculations using `brute`, `boost`,
+and, for lattice supports, `grid`. The aim is to develop simple, provisional
+heuristics for choosing a search backend from the layout, number of unique
+points, neighborhood size, and weighting scheme.
+
+Each comparison uses the same points, population, bands, and requested results.
+The report records the backend chosen by the current `auto` rule alongside the
+explicit-backend timings. Package defaults remain unchanged.
+
+```{r}
+#| label: setup
+library(ggplot2)
+source_dir <- dirname(normalizePath(knitr::current_input(dir = TRUE)))
+benchmark_dir <- source_dir
+while (basename(benchmark_dir) != "benchmarks") {
+  parent <- dirname(benchmark_dir)
+  if (parent == benchmark_dir) stop("Render this report from the benchmark suite")
+  benchmark_dir <- parent
+}
+if (!is.character(params$run) || length(params$run) != 1L || !nzchar(params$run))
+  stop("Select a run with -P run:RUN_ID; see project/benchmarks/inventory.csv")
+run_dir <- if (dir.exists(params$run)) normalizePath(params$run) else
+  normalizePath(file.path(benchmark_dir, "runs", params$run), mustWork = TRUE)
+run <- readRDS(file.path(run_dir, "benchmark.Rds"))
+if (run$format_version != 1L || run$status != "complete")
+  stop("Select a completed benchmark run")
+settings <- run$settings
+summary <- run$summary
+samples <- run$samples
+support <- run$support
+metadata <- run$metadata
+point_counts <- settings$point_counts
+layouts <- settings$layouts
+kernels <- settings$kernels
+probs <- settings$probs
+iterations <- settings$iterations
+practical_tie <- settings$practical_tie
+root <- normalizePath(file.path(benchmark_dir, "../.."))
+knitr::opts_knit$set(root.dir = root)
+options(knitr.kable.NA = "")
+report_dir <- file.path(run_dir, "report")
+dir.create(report_dir, showWarnings = FALSE)
+prefix <- file.path(report_dir, "radius-layouts")
+report_source <- file.path(source_dir, "report_radius.qmd")
+report_copy <- file.path(run_dir, "report_radius.qmd")
+if (normalizePath(report_source) != normalizePath(report_copy, mustWork = FALSE) &&
+    !file.copy(report_source, report_copy, overwrite = TRUE))
+  stop("Could not snapshot the report used for this run")
+layout_labels <- c(random = "Uniform random", irregular = "Irregular", square = "Square lattice",
+                    hex = "Hexagonal lattice")
+backend_colours <- c(brute = "#0072B2", boost = "#D55E00", grid = "#009E73")
+plot_caption <- paste("Partially occupied lattices; relative radius expansion:",
+  format(settings$grid_radius_margin), ". Lines connect median times.")
+count_breaks <- point_counts[unique(round(seq(1, length(point_counts),
+  length.out = min(4L, length(point_counts)))))]
+```
+
+## Study design
+
+Run **`r metadata$run`**: `r metadata$note`
+
+The point-count gradient extends from `r min(point_counts)` through
+`r format(max(point_counts), big.mark = ",")`. Each configuration uses
+`r iterations` timed repetitions; figures show their median as points joined by lines.
+Individual timing samples remain available in the saved data.
+The complete run took **`r round(as.numeric(difftime(metadata$finished,
+metadata$started, units = "hours")), 1)` hours**, including verification and setup.
+
+- **Irregular:** uniformly random points, used as a proxy for irregular
+  representative-point layouts such as administrative areas. This study times
+  coordinate inputs; polygon preparation has its own input-handling cost.
+- **Square lattice:** a randomly retained subset of square-grid candidate points.
+- **Hexagonal lattice:** a randomly retained subset of hex-grid candidate points,
+  searched through the corresponding rectangular lattice.
+
+The candidate pools used by `seg_pattern()` leave unoccupied lattice cells.
+We record occupancy because the grid backend visits offsets in that larger
+rectangular support. These are benchmarks of partially occupied lattices.
+
+Each retained point carries one observation and unit population weight. We use
+one categorical variable with three approximately equal-sized groups, shuffled
+independently over the locations. Rows retain the generator's order, which is
+spatially structured for the lattices and unstructured for random points.
+Layout comparisons therefore also reflect this row ordering.
+
+The weighting schemes are `r paste(kernels, collapse = " and ")`, with power
+`r settings$power` and normalization `r settings$normalize`. For each layout
+and N, `r length(probs)` sampled pairwise-distance quantiles define the radii.
+The runner times each radius separately and all bands in a joint call.
+
+::: {.callout-important title="Exact-shell boundary convention"}
+The initial study exposed an exact-boundary discrepancy between grid and brute:
+coordinate rounding can split a theoretically equidistant lattice shell
+differently. Lattice radii here are expanded by the recorded small relative margin beyond the
+sampled quantiles, with raw and effective radii both saved. Random-point radii
+use the original quantiles. Full environments and indices must agree before
+timing proceeds. This convention provides comparable timing workloads; the
+engine's exact-boundary consistency issue remains open.
+:::
+
+### Settings
+
+```{r}
+#| label: settings
+#| echo: true
+#| code-summary: Recorded benchmark settings
+settings
+```
+
+### Timing and verification
+
+Data generation, sampled neighbor counts, and full-result comparisons occur
+outside the timed calls. Timed calls include input preparation, backend
+construction, spatial weights, and overall segregation indices with exposure.
+Backend order rotates across workloads, and garbage-collection time is retained.
+
+Brute scans coordinates with squared-distance filtering. Boost uses a
+Boost.Geometry R-tree to find candidates. Grid reuses ordered spatial offsets
+and kernel weights on an eligible rectangular lattice.
+
+The runner uses an optimized installed build in a fresh session and saves timing
+checkpoints after each workload. This report reads the selected completed run;
+rendering performs no segregation measurements or timing experiments.
+
+```{r}
+#| label: prepare-results
+n_workloads <- nrow(unique(summary[c("layout", "N", "weighting", "mode", "band_quantile")]))
+expected_workloads <- length(layouts) * length(point_counts) * length(kernels) *
+  (length(probs) + 1L)
+expected_backends <- sum(ifelse(names(layouts) %in% c("random", "irregular"), 2L, 3L)) *
+  length(point_counts) * length(kernels) * (length(probs) + 1L)
+stopifnot(n_workloads == expected_workloads, nrow(summary) == expected_backends,
+  nrow(samples) == expected_backends * iterations,
+  all(summary$iterations == iterations), all(is.finite(summary$median_ms)),
+  all(summary$median_ms > 0))
+timing_key <- function(d) paste(d$layout, d$N, d$weighting, d$mode,
+  ifelse(is.na(d$band_quantile), "joint", d$band_quantile), d$search, sep = ":")
+sample_counts <- table(timing_key(samples))
+sample_medians <- tapply(samples$elapsed_ms, timing_key(samples), median)
+stopifnot(!anyDuplicated(timing_key(summary)), all(sample_counts == iterations),
+  setequal(names(sample_medians), timing_key(summary)),
+  all(abs(unname(sample_medians[timing_key(summary)]) - summary$median_ms) < 1e-8))
+summary$layout_label <- factor(summary$layout, names(layouts),
+  unname(layout_labels[names(layouts)]))
+summary$search <- factor(summary$search, names(backend_colours))
+summary$panel <- factor(paste0(summary$layout_label, "\nN = ",
+  format(summary$N, big.mark = ",", trim = TRUE)),
+  levels = unlist(lapply(layout_labels, function(label)
+    paste0(label, "\nN = ", format(point_counts, big.mark = ",", trim = TRUE)))))
+band_id <- ifelse(summary$mode == "joint", "joint", as.character(summary$band_quantile))
+workload_id <- interaction(summary$layout, summary$N, summary$weighting,
+  summary$mode, band_id, drop = TRUE)
+summary$fastest_ms <- ave(summary$median_ms, workload_id, FUN = min)
+summary$near_fastest <- summary$median_ms <= (1 + practical_tie) * summary$fastest_ms
+summary$penalty_pct <- 100 * (summary$median_ms / summary$fastest_ms - 1)
+theme_benchmark <- theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+```
+
+## Results
+
+The run directory contains the frozen runner, benchmark settings and timings,
+and this report. The benchmark RDS contains no segregation indices or local
+environment arrays.
+
+The completed study contains **`r format(n_workloads, big.mark = ",")` workloads**,
+**`r format(nrow(summary), big.mark = ",")` backend comparisons**, and
+**`r format(nrow(samples), big.mark = ",")` timed calls**.
+Agreement checks passed for every timed configuration under the stated
+boundary convention.
+
+### Point layouts
+
+Grid occupancy is the fraction of cells in the bounding rectangular lattice
+that contain a retained point. The table summarizes the tested occupancy range.
+
+```{r}
+#| label: support-summary
+support_rows <- summary[!duplicated(summary[c("layout", "N")]), ]
+support_table <- do.call(rbind, lapply(split(support_rows, support_rows$layout_label, drop = TRUE), function(d) {
+  occupied <- d$occupancy[is.finite(d$occupancy)]
+  data.frame(Layout = as.character(d$layout_label[1]),
+    Occupancy = if (length(occupied)) sprintf("%.1f-%.1f%%", 100 * min(occupied),
+      100 * max(occupied)) else "",
+    Current_auto = paste(unique(d$auto_search), collapse = ", "))
+}))
+knitr::kable(support_table, row.names = FALSE,
+  col.names = c("Layout", "Rectangular-grid occupancy", "Current auto"))
+```
+
+```{r}
+#| label: layout-preview
+#| fig-width: 12
+#| fig-height: 4
+preview <- do.call(rbind, lapply(names(run$previews), function(layout) {
+  points <- run$previews[[layout]]
+  data.frame(layout = factor(layout_labels[layout], layout_labels),
+    x = points$x, y = points$y)
+}))
+ggplot(preview, aes(x, y)) +
+  geom_point(size = .35, colour = "#34495E") +
+  coord_equal() + facet_wrap(~layout) +
+  labs(x = NULL, y = NULL) + theme_benchmark
+```
+
+### One radius at the largest point count
+
+These comparisons hold N fixed at the cap. The x-axis identifies the sampled
+distance quantile, so each layout uses its own corresponding physical radius.
+The saved benchmark data also record the radius and estimated fraction of points
+in range.
+
+```{r}
+#| label: single-cap
+#| fig-width: 12
+#| fig-height: 7
+cap <- subset(summary, mode == "single" & N == max(point_counts))
+cap_plot <- ggplot(cap, aes(100 * band_quantile, median_ms,
+    colour = search, shape = search, group = search)) +
+  geom_line(linewidth = .5) + geom_point(size = 2) +
+  facet_grid(weighting ~ layout_label) +
+  scale_x_log10(breaks = c(1, 5, 10, 25, 50)) + scale_y_log10() +
+  scale_colour_manual(values = backend_colours) +
+  labs(x = "Sampled pairwise-distance percentile (%)",
+    y = "Elapsed time (ms; log scale)", colour = "Search", shape = "Search",
+    title = paste("Single-radius comparisons at", format(max(point_counts), big.mark = ","), "points"),
+    caption = plot_caption) + theme_benchmark
+ggsave(paste0(prefix, "-single-cap.png"), cap_plot, width = 12, height = 7, dpi = 160)
+cap_plot
+```
+
+### All tested bands in one call
+
+Joint calls reuse spatial discovery. Unweighted calls can additionally reuse
+running counts across bands. This is the workload to consult when measuring a
+whole segregation curve in one call.
+
+```{r}
+#| label: joint-scaling
+#| fig-width: 12
+#| fig-height: 7
+joint <- subset(summary, mode == "joint")
+joint_plot <- ggplot(joint, aes(N, median_ms, colour = search,
+    shape = search, group = search)) +
+  geom_line(linewidth = .5) + geom_point(size = 2) +
+  facet_grid(weighting ~ layout_label) +
+  scale_x_log10(breaks = count_breaks,
+    labels = scales::label_comma()) + scale_y_log10() +
+  scale_colour_manual(values = backend_colours) +
+  labs(x = "Unique points", y = "Elapsed time (ms; log scale)",
+    colour = "Search", shape = "Search", title = "All tested distance bands in one call",
+    caption = plot_caption) + theme_benchmark
+ggsave(paste0(prefix, "-joint.png"), joint_plot, width = 12, height = 7, dpi = 160)
+joint_plot
+```
+
+```{r}
+#| label: cap-table
+joint_cap <- subset(joint, N == max(point_counts))
+table_groups <- split(joint_cap, interaction(joint_cap$layout_label,
+  joint_cap$weighting, drop = TRUE))
+cap_table <- do.call(rbind, lapply(table_groups, function(d) {
+  seconds <- setNames(d$median_ms / 1000, as.character(d$search))
+  data.frame(Layout = as.character(d$layout_label[1]), Kernel = d$weighting[1],
+    Brute = unname(seconds["brute"]), Boost = unname(seconds["boost"]),
+    Grid = unname(seconds["grid"]),
+    Auto = d$auto_search[1],
+    Near_fastest = paste(as.character(d$search[d$near_fastest]), collapse = ", "))
+}))
+knitr::kable(cap_table, digits = 3, row.names = FALSE,
+  col.names = c("Layout", "Kernel", "Brute (s)", "Boost (s)", "Grid (s)",
+    "Recorded auto", "Within 5% of fastest"))
+```
+
+```{r}
+#| label: cap-interpretation
+#| results: asis
+cat("At the largest point count, across the tested kernels:\n\n")
+for (label in unique(as.character(joint_cap$layout_label))) {
+  d <- joint_cap[as.character(joint_cap$layout_label) == label, ]
+  by_kernel <- split(d, d$weighting)
+  winners <- vapply(by_kernel, function(z)
+    as.character(z$search[which.min(z$median_ms)]), character(1))
+  if (length(unique(winners)) == 1L && winners[1] != "brute") {
+    ratios <- vapply(by_kernel, function(z)
+      z$median_ms[z$search == "brute"] / min(z$median_ms), numeric(1))
+    backend <- if (winners[1] == "boost") "Boost" else "Grid offsets"
+    cat(sprintf("- **%s:** %s, %.2f-%.2fx speedup over brute.\n",
+      label, backend, min(ratios), max(ratios)))
+  }
+}
+```
+
+### Scaling with point count
+
+Straight lines on a log-log plot describe power-law growth: `time = c * N^alpha`.
+An exponent of 2 means approximately four times the runtime when N doubles.
+The table below fits each joint-call series over the largest available point
+counts. Fits use one median per N; they summarize the observed scaling.
+
+```{r}
+#| label: scaling-estimates
+#| results: asis
+scaling_counts <- tail(point_counts, min(4L, length(point_counts)))
+scaling_input <- subset(joint, N %in% scaling_counts)
+scaling_table <- do.call(rbind, lapply(split(scaling_input,
+  interaction(scaling_input$layout_label, scaling_input$weighting,
+    scaling_input$search, drop = TRUE)), function(d) {
+  d <- d[order(d$N), ]
+  if (nrow(d) < 2L) return(NULL)
+  fit <- lm(log(median_ms) ~ log(N), data = d)
+  final <- tail(d, 2L)
+  data.frame(Layout = as.character(d$layout_label[1]), Kernel = d$weighting[1],
+    Search = as.character(d$search[1]), From_N = min(d$N), To_N = max(d$N),
+    Alpha = unname(coef(fit)[2]), R_squared = summary(fit)$r.squared,
+    Last_step_alpha = log(final$median_ms[2] / final$median_ms[1]) /
+      log(final$N[2] / final$N[1]))
+}))
+if (!is.null(scaling_table)) {
+  scaling_table <- scaling_table[order(
+    match(scaling_table$Layout, unname(layout_labels[names(layouts)])),
+    match(scaling_table$Kernel, kernels),
+    match(scaling_table$Search, names(backend_colours))), ]
+  cat(sprintf("Fitting range: **%s-%s points**.\n\n",
+    format(min(scaling_counts), big.mark = ","),
+    format(max(scaling_counts), big.mark = ",")))
+  print(knitr::kable(scaling_table[, c("Layout", "Kernel", "Search", "Alpha",
+      "R_squared", "Last_step_alpha")], digits = c(0, 0, 0, 3, 6, 3),
+    row.names = FALSE, col.names = c("Layout", "Kernel", "Search", "Exponent",
+      "R-squared", "Last-step exponent")))
+  write.csv(scaling_table, paste0(prefix, "-scaling.csv"), row.names = FALSE)
+}
+```
+
+```{r}
+#| label: scaling-interpretation
+#| results: asis
+if (!is.null(scaling_table)) {
+  trend <- if (all(abs(scaling_table$Alpha - 2) < .2))
+    "The larger workloads follow a nearly quadratic trend on these data." else
+    "The exponents summarize growth over the measured large-N range."
+  cat(sprintf(paste0("Across %s-%s points, fitted exponents range from **%.2f to %.2f**, ",
+    "with R-squared values of **%.4f-%.4f**. %s\n\n"),
+    format(min(scaling_counts), big.mark = ","),
+    format(max(scaling_counts), big.mark = ","),
+    min(scaling_table$Alpha), max(scaling_table$Alpha),
+    min(scaling_table$R_squared), max(scaling_table$R_squared), trend))
+}
+```
+
+The spatial extent stays fixed, and each distance quantile covers a similar
+fraction of the points as N grows. Both the number of focal locations and their
+typical neighborhood populations therefore increase. These conditions explain
+why near-quadratic growth is plausible for the current direct calculations.
+All tested grid runs completed with the engine's 512 MiB offset/weight cache
+cap. This establishes feasibility for these configurations. Measurements at
+one million points would extend this empirical range by another factor of ten;
+runtime and cache behavior there remain extrapolations.
+
+```{r}
+#| label: scaling-normalized
+#| fig-width: 12
+#| fig-height: 7
+normalized_plot <- ggplot(joint, aes(N, median_ms / (N / 1000)^2,
+    colour = search, shape = search, group = search)) +
+  geom_line(linewidth = .5) + geom_point(size = 2) +
+  facet_grid(weighting ~ layout_label, scales = "free_y") +
+  scale_x_log10(breaks = count_breaks, labels = scales::label_comma()) +
+  scale_y_log10() + scale_colour_manual(values = backend_colours) +
+  labs(x = "Unique points", y = "Elapsed ms / (N / 1,000)^2",
+    colour = "Search", shape = "Search", title = "Joint-call time adjusted for quadratic growth",
+    caption = "A horizontal trend corresponds to quadratic scaling; smaller inputs include proportionally more setup cost.") +
+  theme_benchmark
+ggsave(paste0(prefix, "-scaling-normalized.png"), normalized_plot,
+  width = 12, height = 7, dpi = 160)
+normalized_plot
+```
+
+### Bandwidth-dependent crossovers
+
+These plots normalize each backend's median by the brute median for the same
+workload. Values above one indicate a speed advantage. Selected N values make
+the main crossover patterns readable; the full gradient appears in the appendix.
+
+```{r}
+#| label: relative-plots
+#| fig-width: 13
+#| fig-height: 9
+selected_counts <- unique(point_counts[pmin(c(2L, 5L, 7L, length(point_counts)), length(point_counts))])
+for (kernel in kernels) {
+  single <- subset(summary, mode == "single" & weighting == kernel & N %in% selected_counts)
+  speedup_plot <- ggplot(single, aes(100 * band_quantile, speedup_vs_brute,
+      colour = search, shape = search, group = search)) +
+    geom_hline(yintercept = 1, colour = "grey60", linetype = "dashed") +
+    geom_line(linewidth = .4) + geom_point(size = 1.7) +
+    facet_wrap(~panel, ncol = length(selected_counts)) +
+    scale_x_log10(breaks = c(1, 5, 10, 25, 50)) + scale_y_log10() +
+    scale_colour_manual(values = backend_colours) +
+    labs(x = "Sampled pairwise-distance percentile (%)",
+      y = "Speedup relative to brute", colour = "Search", shape = "Search",
+      title = paste(kernel, "kernel"),
+      caption = plot_caption) +
+    theme_benchmark
+  ggsave(paste0(prefix, "-speedup-", kernel, ".png"), speedup_plot,
+    width = 13, height = 9, dpi = 160)
+  print(speedup_plot)
+}
+```
+
+## From results to heuristics
+
+The relevant size is the number of **unique spatial sites**. Colocated records
+share one environment in the engine, so the original number of individual
+records can substantially exceed the search problem's N.
+
+We treat a backend within **5% of the fastest median** as practically tied.
+Three repetitions support an exploratory timing comparison. The thresholds
+below are calibrated to these fixed patterns and this machine.
+
+### Simple candidate rules
+
+For radius searches, the proposed rule uses brute force through 1,000 unique
+sites. Above that threshold, square and hexagonal layouts use grid offsets and
+irregular layouts use Boost. The rule is independent of weighting and bandwidth.
+
+```{r}
+#| label: heuristics
+policies <- data.frame(
+  Condition = c("At most 1,000 sites",
+    "Above 1,000 sites: square or hexagonal layout",
+    "Above 1,000 sites: irregular layout"),
+  Backend = c("brute", "grid", "boost"))
+summary$proposed_search <- ifelse(summary$N <= 1000L, "brute",
+  ifelse(summary$layout %in% c("square", "hex"), "grid", "boost"))
+knitr::kable(policies, row.names = FALSE,
+  col.names = c("Condition", "Backend"))
+write.csv(policies, paste0(prefix, "-heuristics.csv"), row.names = FALSE)
+```
+
+### Checking the rule against recorded auto
+
+The comparison below evaluates the automatic choices recorded during this run
+and the simple heuristic on the measured workloads. Recorded choices reflect
+the package revision used for timing. A time penalty is the excess
+over the fastest measured median for the same workload.
+Policy comparisons use the explicit-backend time for the selected backend;
+automatic-detection overhead is outside this comparison. Total time penalty
+uses one median-duration call per tested configuration, giving more influence
+to the costlier calculations.
+
+```{r}
+#| label: policy-comparison
+current <- summary[as.character(summary$search) == summary$auto_search, ]
+candidate <- summary[as.character(summary$search) == summary$proposed_search, ]
+policy_rows <- rbind(data.frame(current, Policy = "Recorded auto"),
+  data.frame(candidate, Policy = "Simple heuristic"))
+policy_table <- do.call(rbind, lapply(split(policy_rows,
+  interaction(policy_rows$Policy, policy_rows$layout_label, drop = TRUE)), function(d)
+    data.frame(Policy = d$Policy[1], Layout = as.character(d$layout_label[1]),
+      Near_fastest_pct = 100 * mean(d$near_fastest),
+      Median_penalty_pct = median(d$penalty_pct),
+      Total_penalty_pct = 100 * (sum(d$median_ms) / sum(d$fastest_ms) - 1),
+      Largest_penalty_pct = max(d$penalty_pct))))
+knitr::kable(policy_table, digits = 1, row.names = FALSE,
+  col.names = c("Policy", "Layout", "Within 5% (%)", "Median time penalty (%)",
+    "Total time penalty (%)", "Largest time penalty (%)"))
+write.csv(policy_table, paste0(prefix, "-policy-comparison.csv"), row.names = FALSE)
+```
+
+### Interpretation and scope
+
+Use the joint-call results when selecting a backend for a multi-band analysis.
+For single radii, use the layout/N panels and neighborhood size together.
+The square and hexagonal results describe the particular occupancy levels
+generated here; the support diagnostics record those levels explicitly.
+
+The fixed heuristic summarizes the benchmark evidence with a size/layout rule.
+The comparison table quantifies its workload-specific timing tradeoffs.
+Further patterns, occupancies, row orderings, machines, and repeated datasets
+would establish how well the rules transfer. The measurements cover radius
+neighborhoods, three categorical groups, and overall indices with exposure.
+Population-kNN, clustered irregular points, other variable types, and more
+extreme bandwidths deserve their own comparisons.
+
+Before changing package defaults, resolve exact-shell consistency and test the
+proposed rules on independent workloads. The report preserves the current
+defaults so this study can inform that decision separately.
+
+## Full point-count gradient
+
+```{r}
+#| label: all-counts
+#| out-width: 100%
+#| fig-width: 21
+#| fig-height: 9
+for (kernel in kernels) {
+  single <- subset(summary, mode == "single" & weighting == kernel)
+  runtime_plot <- ggplot(single, aes(100 * band_quantile, median_ms,
+      colour = search, shape = search, group = search)) +
+    geom_line(linewidth = .4) + geom_point(size = 1.5) +
+    facet_wrap(~panel, ncol = length(point_counts), scales = "free_y") +
+    scale_x_log10(breaks = c(1, 10, 50)) + scale_y_log10() +
+    scale_colour_manual(values = backend_colours) +
+    labs(x = "Sampled pairwise-distance percentile (%)",
+      y = "Elapsed time (ms; log scale)", colour = "Search", shape = "Search",
+      title = paste(kernel, "kernel"), caption = plot_caption) + theme_benchmark
+  image_file <- paste0(prefix, "-single-", kernel, ".png")
+  ggsave(image_file, runtime_plot, width = 21, height = 9, dpi = 160)
+  print(runtime_plot)
+}
+```
+
+## Reproduction and provenance
+
+The top-level runner creates `runs/bench_radius_YYYYMMDD_HHMMSS/` per invocation and
+records it in `inventory.csv`. Use an optimized private installation:
+
+```sh
+R_LIBS_USER=/tmp/segcetera-benchmark-library Rscript --vanilla \
+  project/benchmarks/bench_radius.R --note="Radius calibration"
+```
+
+Select its run ID from the inventory, then render from the repository root.
+The output directory below is relative to `project/benchmarks/`:
+
+```sh
+quarto render project/benchmarks/report_radius.qmd \
+  --execute-dir . -P run:RUN_ID \
+  --output-dir runs/RUN_ID/report --no-clean
+```
+
+The run directory contains `benchmark.Rds`, the frozen runner and report
+sources, and `report/` with the rendered HTML, plots, and derived tables.
+The RDS stores timing summaries, elapsed samples, settings, build identifiers,
+support diagnostics, layout previews, and session information. It remains
+unchanged when rendering.
+
+The runner's settings are near the top of its script. Focused runs can override
+point counts, repetitions, distance quantiles, layouts, and the note:
+
+```sh
+Rscript --vanilla project/benchmarks/bench_radius.R \
+  --points=250,500 --iterations=3 --probs=0.1,0.5 \
+  --layouts=irregular,square,hex --note="Small calibration"
+```
+
+For an exact-shell reproduction, set `grid_radius_margin = 0` in a runner copy
+and use the square lattice with unweighted neighborhoods. Its agreement check
+records a failed run before timing an inconsistent configuration.
+
+```{r}
+#| label: provenance
+writeLines(capture.output(print(metadata)), paste0(prefix, "-session.txt"))
+knitr::kable(data.frame(
+  Item = c("Source commit", "Package version", "Package location", "Compiler",
+    "Configured C++ flags", "Recorded dependencies", "Timing start (UTC)",
+    "Timing finish (UTC)"),
+  Value = c(metadata$commit, metadata$package_version, metadata$package_path,
+    metadata$compiler, metadata$compiler_flags,
+    paste(names(metadata$dependencies), metadata$dependencies, collapse = "; "),
+    format(metadata$started, tz = "UTC", usetz = TRUE),
+    format(metadata$finished, tz = "UTC", usetz = TRUE))),
+  row.names = FALSE)
+```
+
+```{r}
+#| label: session
+#| echo: true
+#| code-summary: Session information
+metadata$session
+```

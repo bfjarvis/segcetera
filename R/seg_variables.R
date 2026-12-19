@@ -19,13 +19,13 @@
 #' @param levels Category order for observed ordinal or interval membership.
 #'   Ordered factors supply their own order. For categorical values, factor
 #'   levels or sorted distinct values are used when this is omitted.
-#' @param measures Optional measure selection overriding [seg_measure()].
+#' @param measures Optional measure selection overriding [seg()].
 #' @param scope Optional `"overall"`, `"pairwise"`, or `"both"`, overriding
-#'   the global scope in [seg_measure()]. `NULL` inherits the global setting.
+#'   the global scope in [seg()]. `NULL` inherits the global setting.
 #' @param output Optional `"indices"`, `"full"`, or `"localenv"`, overriding
 #'   the global return mode. `NULL` inherits the global setting.
 #' @param keep_scores,keep_contributions Optional logical retention settings
-#'   overriding [seg_measure()]. `NULL` inherits the global setting; `FALSE` explicitly
+#'   overriding [seg()]. `NULL` inherits the global setting; `FALSE` explicitly
 #'   disables retention for this variable. Effective settings are recorded in
 #'   `result$analyses[[name]]$settings`.
 #' @param weights Population-weight column or numeric vector when `vars` selects
@@ -33,7 +33,7 @@
 #'   where each row records a location/category combination. Rows at the same
 #'   location share coordinates or geometry. With multiple `vars`, the count
 #'   columns already supply population mass and `weights` must be omitted.
-#'   Defaults to the `population` supplied to [seg_measure()], or its inferred default.
+#'   Defaults to the `population` supplied to [seg()], or its inferred default.
 #' @param na.action Missing-value policy: `"fail"` or `"omit"`. Omission applies
 #'   only to this variable, including its kNN stopping population. Other
 #'   variables and radius bandwidths are unaffected.
@@ -96,8 +96,8 @@
 #'   categories by global population quantiles, keeping ties together.
 #'   These options affect retained environments only, not indices or exposure.
 #'   Continuous variables use `summary` instead.
-#' @return A `seg_variable` specification for `seg_measure(variables = ...)`.
-#' @seealso [seg_measure()]
+#' @return A `seg_variable` specification for `seg(variables = ...)`.
+#' @seealso [seg()]
 #' @examples
 #' seg_categorical(vars = "ethnicity")
 #' seg_ordinal(vars = c("primary", "secondary", "tertiary"))
@@ -202,7 +202,7 @@ seg_continuous <- function(vars,
 }
 
 # Shares representation-specific rules between seg_continuous() and
-# seg_measure(), which can resolve 'auto' only once it has the data.
+# seg(), which can resolve 'auto' only once it has the data.
 .seg_validate_representation <- function(representation, levels, scores, interpolation) {
   if (representation == "intervals" && !is.null(scores))
     stop("'scores' applies only to representation = 'exact'", call. = FALSE)
@@ -214,58 +214,7 @@ seg_continuous <- function(vars,
   }
 }
 
-# Normalizes ordinal summary shorthand for seg_ordinal() through the
-# shared constructor, so compilation receives validated options.
-.seg_localenv_options <- function(options) {
-  if (is.character(options) && length(options) == 1L && !is.na(options))
-    options <- list(type = options)
-  if (!is.list(options) || is.null(names(options)) || anyDuplicated(names(options)) ||
-      any(!names(options) %in% c("type", "probs")) ||
-      !is.character(options$type) || length(options$type) != 1L ||
-      is.na(options$type) || !options$type %in% c("quantiles", "shares"))
-    stop("'localenv' must select 'quantiles' or 'shares', optionally with probs",
-         call. = FALSE)
-  if (options$type == "quantiles") {
-    options$probs <- .seg_or_default(options$probs, seq(.1, .9, .1))
-  }
-  p <- options$probs
-  if (!is.null(p) && (!is.numeric(p) || !length(p) || any(!is.finite(p)) ||
-      any(p < 0 | p > 1) || is.unsorted(p, strictly = TRUE)))
-    stop("Local-environment probabilities must increase strictly within [0, 1]",
-         call. = FALSE)
-  if (options$type == "shares" && !is.null(p) &&
-      (length(p) < 2L || p[1L] != 0 || p[length(p)] != 1))
-    stop("Local share probabilities must increase from 0 to 1", call. = FALSE)
-  options
-}
-
-# Builds discrete local-environment settings for seg_measure(), keeping reporting
-# groups separate from the categories used for indices and exposure.
-.seg_localenv <- function(spec, labels, totals) {
-  options <- spec$localenv
-  if (options$type == "quantiles") {
-    statistics <- data.frame(
-      statistic = "quantile_rank", prob = options$probs,
-      label = paste0("q", format(options$probs, trim = TRUE))
-    )
-    return(list(type = 1L, probs = as.numeric(options$probs), map = integer(),
-      definition = list(type = "quantiles", probs = options$probs,
-        labels = statistics$label, statistics = statistics,
-        scale = "global_rank", method = "inverse_midrank_cdf")))
-  }
-  if (!is.null(options$probs)) {
-    groups <- .seg_rank_groups(seq_along(labels), totals,
-                                 list(probs = options$probs))
-    definition <- c(list(type = "shares"), groups$definition)
-    map <- groups$map
-  } else {
-    definition <- list(type = "shares", labels = labels, method = "supplied_categories")
-    map <- seq_along(labels) - 1L
-  }
-  list(type = 0L, probs = numeric(), map = as.integer(map), definition = definition)
-}
-
-# Prepares count columns for seg_measure() once so population inference and
+# Prepares count columns for seg() once so population inference and
 # compilation can share the matrix and missing-count policy.
 .seg_counts <- function(spec, data) {
   out <- .seg_select(data, spec$counts)
@@ -284,48 +233,10 @@ seg_continuous <- function(vars,
   out
 }
 
-# Resolves the effective measure selection for seg_measure() before it is encoded
-# as native flags. Keeps alias handling in one place.
-.seg_measures <- function(measures) {
-  measures[measures %in% c("relative_diversity", "variance_ratio")] <- "diversity"
-  valid <- c("exposure", "information", "diversity", "dissimilarity", "square_root")
-  if (!is.character(measures) || !length(measures) || anyNA(measures) ||
-      any(!measures %in% c(valid, "all")))
-    stop("Unknown or empty measure selection", call. = FALSE)
-  if ("all" %in% measures) valid else unique(measures)
-}
-
-# Shared by seg_measure()'s ordinal and exact continuous reporting paths to group
-# ordered values without splitting ties. Takes validated probabilities
-# spanning [0, 1] or breaks padded to cover the observed values.
-.seg_rank_groups <- function(scores, totals, options) {
-  present <- totals > 0
-  v <- scores[present]
-  mass <- totals[present]
-  if (!length(v)) return(list(map = rep(-1L, length(scores)), labels = character(),
-                              definition = list(requested = options)))
-  if (!is.null(options$probs)) {
-    p <- options$probs
-    cumulative <- cumsum(mass) / sum(mass)
-    inner <- v[vapply(p[-c(1L, length(p))],
-                       function(q) which(cumulative >= q - 8*.Machine$double.eps)[1L], integer(1))]
-    breaks <- c(-Inf, unique(inner[inner < max(v)]), Inf)
-  } else {
-    breaks <- options$breaks
-  }
-  groups <- cut(scores, breaks, include.lowest = TRUE, right = TRUE)
-  original <- as.integer(groups)
-  shares <- vapply(seq_len(length(breaks) - 1L),
-                   function(k) sum(totals[which(original == k)]), numeric(1))
-  keep <- which(shares > 0)
-  list(map = match(original, keep) - 1L, labels = levels(groups)[keep],
-       definition = list(requested = options, breaks = breaks, right = TRUE,
-                         labels = levels(groups)[keep], shares = shares[keep] / sum(shares)))
-}
-
-# Builds a native variable descriptor for seg_measure() from counts or observed
-# values. Surface analyses reuse it with gridded counts and resolved groups.
-.seg_compile <- function(spec, data, population, measures, resolution = NULL,
+# Builds a native variable descriptor for seg() from counts or observed
+# values. Weights, measures, and count matrices arrive validated by its preparation
+# stage; surface analyses reuse it with gridded counts and resolved groups.
+.seg_compile <- function(spec, data, population, resolution = NULL,
                            variable = NULL, counts = NULL) {
   n <- nrow(data)
   if (spec$type == "continuous" && spec$representation == "auto") {
@@ -349,14 +260,12 @@ seg_continuous <- function(vars,
   }
   intervals <- identical(spec$representation, "intervals")
   exact <- spec$type == "continuous" && !intervals
-  selected <- .seg_measures(.seg_or_default(spec$measures, measures))
+  selected <- spec$measures
   code <- rep(-1L, n)
   scores <- numeric()
   if (!is.null(spec$counts)) {
-    if (is.null(counts)) counts <- .seg_counts(spec, data)
     labels <- colnames(counts)
     mass <- rowSums(counts)
-    totals <- colSums(counts)
     if (exact) {
       scores <- spec$scores
       if (!is.numeric(scores) || length(scores) != ncol(counts) ||
@@ -374,13 +283,13 @@ seg_continuous <- function(vars,
         scores <- scores[order]
         counts <- counts[, order, drop = FALSE]
       }
-      totals <- colSums(counts)
       labels <- as.character(scores)
     }
+    totals <- colSums(counts)
   } else {
     counts <- matrix(numeric(), 0L, 0L)
     values <- .seg_select(data, spec$values)[[1L]]
-    mass <- .seg_mass(spec$weights, data, n, population)
+    mass <- .seg_or_default(spec$weights, population)
     bad <- is.na(values)
     if (any(bad) && spec$na.action == "fail")
       stop("Missing observed values; choose na.action = 'omit' explicitly", call. = FALSE)

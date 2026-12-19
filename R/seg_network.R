@@ -2,7 +2,7 @@
 #'
 #' Defines shortest-path proximity from a supplied edge list. Population
 #' allocation, geographic adjacency, snapping, and road-network preparation
-#' take place outside segcetera. Use [seg_measure()] with `network` and `node_id` to
+#' take place outside segcetera. Use [seg()] with `network` and `node_id` to
 #' attach observations to the graph. Multiple observations may share a node;
 #' nodes appearing only in the edge list connect observations without adding
 #' population. Observation nodes absent from the edge list are isolated.
@@ -12,7 +12,7 @@
 #'   IDs must be nonmissing character, factor, or finite numeric values.
 #' @param cost Optional single column name or position containing finite,
 #'   nonnegative traversal costs. Omit for shortest-path hop counts. These
-#'   costs are distinct from the distance kernels used in [seg_measure()].
+#'   costs are distinct from the distance kernels used in [seg()].
 #' @param directed Logical. If `FALSE`, each edge can be traversed both ways.
 #'   Otherwise traversal follows `from` to `to`, outward from the focal node.
 #' @param units Distance-unit label for results, defaulting to `"hops"` or
@@ -23,7 +23,7 @@
 #' edges <- data.frame(from=c("a","b"), to=c("b","c"), minutes=c(2,3))
 #' network <- seg_network(edges, cost="minutes", units="minutes")
 #' nodes <- data.frame(node=c("a","b","c"), group=c("A","B","B"))
-#' seg_measure(nodes, list(group=seg_categorical(vars="group")), network=network,
+#' seg(nodes, list(group=seg_categorical(vars="group")), network=network,
 #'       node_id="node", bands=3, weighting="unweighted")
 #' @export
 seg_network <- function(edges, from = "from", to = "to", cost = NULL,
@@ -54,7 +54,7 @@ seg_network <- function(edges, from = "from", to = "to", cost = NULL,
 }
 
 # Normalizes edge endpoints for seg_network() and observation IDs for
-# seg_measure(), so both can be matched in the same node index.
+# seg(), so both can be matched in the same node index.
 .seg_node_ids <- function(ids) {
   if (!(is.character(ids) || is.factor(ids) || is.numeric(ids)) ||
       anyNA(ids) || (is.numeric(ids) && any(!is.finite(ids))))
@@ -64,7 +64,7 @@ seg_network <- function(edges, from = "from", to = "to", cost = NULL,
   ids
 }
 
-# Prepares seg_measure()'s native graph input. Revalidates the public network
+# Prepares seg()'s native graph input. Revalidates the public network
 # specification and maps edge endpoints and observations to zero-based IDs.
 .seg_network_input <- function(x, data, coords, network, node_id) {
   if (!inherits(network, "seg_network"))

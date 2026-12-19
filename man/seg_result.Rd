@@ -45,7 +45,7 @@ kNN diagnostics, or `"interpolation"` for stored neighborhood interpolation
 diagnostics. `"scores"` extracts retained local variation/deviation scores;
 `"contributions"` extracts their additive index contributions. Both identify
 `scope`, `location`, `measure`, and pair members where applicable, and require
-their corresponding `keep_scores` or `keep_contributions` option in [seg_measure()].
+their corresponding `keep_scores` or `keep_contributions` option in [seg()].
 Categorical and ordinal pairwise indices compare original categories;
 continuous pairwise indices compare resolved global groups.
 Probability-defined continuous groups are labeled by population percentile
@@ -110,7 +110,7 @@ Printing returns `x` invisibly. Extraction returns a long data frame
   Network-only results require stored geometry or coordinates for mapping.
 }
 \description{
-[seg_measure()] returns a `seg_result`. Each element of `analyses` contains `indices`, optional
+[seg()] returns a `seg_result`. Each element of `analyses` contains `indices`, optional
 `env`, `definition`, `normalizers`, and a status for each band. Stored
 environments are compact matrices: categorical and ordinal shares, or local
 shares of global groups for continuous variables by default. Continuous
@@ -121,6 +121,16 @@ once when environments are stored. Each analysis records effective `scope`,
 `output`, `keep_scores`, and `keep_contributions` in `settings`. Global result
 settings record defaults; variable-specific settings take precedence. Shared
 inputs are retained once when any analysis stores environments.
+With a `case` specification, `cases` contains one `seg_result` per case and
+`case_ids` preserves the original ID values. Each case uses the same support
+row numbering; absent observations have zero population. Definitions and
+normalizers remain case-specific. Extracted tables include `case` for these
+results, including when a single case was supplied. Ordinary results omit it.
+Local results contain one row per unique spatial site. When input data are
+retained, `data` preserves the supplied records for repeated locations and
+`site` maps each stored data row to a row of `coords`, `geometry`, `population`,
+and the local-result matrices. Scores and additive contributions are site-level;
+their focal weights are the summed eligible populations at each site.
 Probability-valued local summaries, exposure/isolation, rank summaries, and
 interpolation shares are bounded to [0, 1] to correct floating-point endpoint
 overshoot. Interior values retain full precision; undefined results remain

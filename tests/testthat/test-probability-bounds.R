@@ -4,7 +4,7 @@ test_that("grouped local probabilities respect exact bounds across kernels", {
   specs <- list(income = seg_continuous(vars = "value"))
   for (neighbors in c("radius", "knn")) {
     for (weighting in c("biweight", "unweighted", "inverse", "exponential")) {
-      result <- seg_measure(d, specs, coords = c("x", "y"), neighbors = neighbors,
+      result <- seg(d, specs, coords = c("x", "y"), neighbors = neighbors,
         bands = if (neighbors == "radius") c(.03, .08, .15) else c(5, 13, 25),
         weighting = weighting, output = "full")
       a <- result$analyses$income
@@ -27,7 +27,7 @@ test_that("grouped local probabilities respect exact bounds across kernels", {
 test_that("bounded summaries preserve interior precision and undefined values", {
   d <- data.frame(x = c(0, 10, 20), y = 0,
     low = c(1, 0, 0), high = c(2, 1, 0), absent = 0)
-  result <- seg_measure(d, list(
+  result <- seg(d, list(
     category = seg_categorical(vars = c("low", "high", "absent")),
     ordinal = seg_ordinal(vars = c("low", "high", "absent")),
     exact = seg_continuous(vars = c("low", "high", "absent"), scores = c(1, 2, 3),
@@ -47,7 +47,7 @@ test_that("rank and interpolated probability outputs retain their bounds", {
   d <- data.frame(x = seq(0, 1, length.out = n), y = 0,
     value = seq_len(n), low = rep(c(1, 0), each = n / 2),
     high = rep(c(0, 1), each = n / 2))
-  result <- suppressWarnings(seg_measure(d, list(
+  result <- suppressWarnings(seg(d, list(
     rank = seg_continuous(vars = "value",
       summary = list(type = "quantiles", mean_rank = TRUE)),
     intervals = seg_continuous(vars = c("low", "high"), representation = "intervals")),
@@ -64,7 +64,8 @@ test_that("the engine corrects roundoff but rejects invalid computed probabiliti
   d <- data.frame(low = c(1, 0), high = c(0, 1))
   spec <- seg_continuous(vars = c("low", "high"), representation = "intervals",
     summary = list(probs = .5))
-  config <- segcetera:::.seg_compile(spec, d, rep(1, 2), "all")
+  spec$measures <- c("exposure", "information", "diversity", "dissimilarity", "square_root")
+  config <- segcetera:::.seg_compile(spec, d, rep(1, 2), counts = as.matrix(d))
   config$settings <- list(scope = "both", output = "localenv",
     keep_scores = FALSE, keep_contributions = FALSE)
   run <- function(allocation) {

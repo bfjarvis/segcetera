@@ -56,18 +56,18 @@ cases$auckland <- list(x = auck,
 results <- timings <- list()
 for (name in names(cases)) {
   call <- cases[[name]]
-  result <- do.call(seg_measure, call)
+  result <- do.call(seg, call)
   # Geometry and input tables are unchanged; retain numerical engine outputs.
   results[[name]] <- lapply(result$analyses, function(a)
     a[c("indices", "env", "normalizers", "rank_summary", "interpolation", "status", "knn")])
   batches <- switch(name, toy = 100L, categorical_zero = 20L,
                     network = 5L, 1L)
-  invisible(do.call(seg_measure, call))
+  invisible(do.call(seg, call))
   elapsed <- numeric(reps)
   for (r in seq_len(reps)) {
     gc()
     elapsed[r] <- system.time(for (j in seq_len(batches))
-      invisible(do.call(seg_measure, call)))[["elapsed"]] / batches
+      invisible(do.call(seg, call)))[["elapsed"]] / batches
   }
   timings[[name]] <- elapsed
   cat(name, sprintf("median %.6f seconds\n", median(elapsed)))

@@ -1,8 +1,8 @@
 ---
-title: "An overview of segcetera: from people to population surfaces"
+title: "`segcetera`: An Overview"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{An overview of segcetera: from people to population surfaces}
+  %\VignetteIndexEntry{`segcetera`: An Overview}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -19,7 +19,7 @@ knitr::opts_chunk$set(
 
 `segcetera` is a package for calculating bespoke local environments and segregation measures in R. It is heavily inspired by the methodological innovations in segregation measurement that Sean Reardon, David O'Sullivan, Kendra Bischoff, and colleagues presented in a series of papers in the 2000s and 2010s. The package synthesizes these methodological innovations into a coherent measurement framework supported by a `seg_result` class and corresponding extraction methods. The heaviest computations use compiled C++ code, with Boost C++ libraries supporting bandwidth-based and k-nearest-neighbor searches in Euclidean spaces and on graphs.
 
-This vignette provides an overview of key features of the segcetera package, starting from a simulated data set featuring individuals characterized by a categorical group membership, an ordinal status, and a continuous covariate. I start by focussing on the categorical group membership variable, illustrating how the package can be used to measure segregation using micro-data and aggregated data. I also show how bespoke local environments can be extracted from the results. I then move on to examine segregation measurement for ordinal and continuous covariates.
+This vignette provides an overview of key features of the segcetera package, starting from a simulated data set featuring individuals characterized by a categorical group membership, an ordinal status, and a continuous covariate. I start by focusing on the categorical group membership variable, illustrating how the package can be used to measure segregation using micro-data and aggregated data. I also show how bespoke local environments can be extracted from the results. I then move on to examine segregation measurement for ordinal and continuous covariates.
 
 # Group segregation
 
@@ -33,20 +33,20 @@ library(tidyr)
 library(ggplot2)
 ```
 
-I use `seg_pattern()` to generate one city with 1,500 people in a square. Each person belongs to group A or B. The simulated records also contain status and resources, but I ignore these for now. The `group` argument below specifies the labels for the groups and their relative sizes. When the elements of the vector are the same, then the groups will be of equal sizes.
+I use `seg_pattern()` to generate one city with 2,000 people in a square. Each person belongs to group A or B. The simulated records also contain status and resources, but I ignore these for now. The `group` argument below specifies the labels for the groups and their relative sizes. When the elements of the vector are equal, the groups will be equal in size.
 
 ```{r simulate-pattern}
 set.seed(2026)
 side <- 1000
 city <- seg_pattern(
-  N = 1500L,
+  N = 2000L,
   side = side,
   cycles = 1,
   center.locations = 2,
   center.agents = 0,
   pow = 1,
   group = c(B = 1, A = 1),
-  noise.agents = 0.1,
+  noise.agents = 0,
   noise.location = 2,
   grid = 'hex'
 ) |>
@@ -66,25 +66,22 @@ city |>
 
 ## Individual-level data
 
-The main workhorse of the `segcetera` package is `seg_measure`. This is the function that prepares the data for and then calls the compiled computational engine.
-We can pass the microdata directly to `seg_measure()`. A column name supplied as the `variables` argument is shorthand for a categorical variable. While `sf` objects can be used to implicitly define the geometry, and hence the relative positions of groups in space, the user can also explicitly identify coordinate columns when working with plain data frames, in this case by specifying `coords=c("x","y")`.
+The main workhorse of the `segcetera` package is `seg()`. This is the function that prepares the data for and then calls the compiled computational engine.
 
-The user can, and should, specify multiple bandwidths when performing segregation and local environment calculations using the `seg_measure` function.
+We can pass microdata directly to `seg()`. A column name supplied as the `variables` argument is shorthand for a categorical variable. While `sf` objects can be used to implicitly define the geometry, and hence the relative positions of groups in space, the user can also explicitly identify coordinate columns when working with plain data frames, in this case by specifying `coords=c("x","y")`.
 
-
-Passing
-all the bandwidths in one call lets the engine reuse its neighbor search.
+The user can, and should, specify multiple bandwidths when performing segregation and local environment calculations using the `seg()` function. Passing all the bandwidths in one call lets the engine reuse its neighbor search. However, if users want to forgo spatial segregation measurement and instead base index calculations on given shapes (e.g., census tracts and their group counts), they can specify `bands=0`.
 
 ```{r micro-indices}
-bands <- c(10, 50, seq(100, 1000, by = 50))
+bands <- c(50, seq(100, 1000, by = 50))
 system.time(
-  result <- seg_measure(
+  result <- seg(
     city,
     variables = "group",
     coords = c("x", "y"),
     bands = bands,
-    neighbors = "radius",
     search = "boost",
+    neighbors = "radius",
     measures = "all",
     weighting = "unweighted",
     scope = "both",
@@ -93,8 +90,7 @@ system.time(
 )
 ```
 
-The returned `seg_result` contains several kinds of output. I use
-`as.data.frame()` to extract the overall indices. We can view a slice of the dataframe as follows:
+The returned `seg_result` contains several kinds of output. `as.data.frame()` methods can be used to extract the overall indices. We can view a slice of the data frame as follows:
 
 ```{r segstats-result}
 result |>
@@ -102,12 +98,12 @@ result |>
   slice(1:10)
 ```
 
-And we can also plot the segregation curves based on the extracted dataframe.
+And we can also plot the segregation curves over the distance bandwidths based on the extracted data frame.
 
 ```{r single-pattern-curves, fig.height=6}
 result |>
   as.data.frame(what = "indices") |>
-  filter(band > 50) |>
+  filter(band >= 50) |>
   ggplot(aes(band, value, color = measure)) +
   geom_line() +
   labs(x = "Bandwidth", y = "Segregation index") +
@@ -119,14 +115,13 @@ result |>
   )
 ```
 
-Because I requested `output = "full"`, I can use `st_as_sf()` to recover
-the local environments.
+By requesting `output = "full"`, local environment calculations are stored. These can be accessed using `st_as_sf()`:
 
 ```{r local-environments}
 localenvs <- st_as_sf(result, bands = c(50, 200, 400, 800))
 ```
 
-This makes it easy to display the shares of As, and conversely, Bs in the local environments at select bandwidths:
+This makes it easy to display the shares of group A and, conversely, group B in the local environments at selected bandwidths:
 
 ```{r group-local-environments, echo=FALSE}
 localenvs |>
@@ -159,9 +154,7 @@ result |>
 
 ## Spatially aggregated data
 
-To approximate data like those available from the US Census, I aggregate the
-same people into Voronoi polygons. I spatially join the people to the polygons
-once, then count group members within each zone.
+To approximate data like those available from the US Census, I aggregate the micro-data into Voronoi polygons. The following code creates the polygons to cover the population bounding box:
 
 ```{r voronoi-partition}
 domain <- st_as_sfc(st_bbox(c(
@@ -187,6 +180,8 @@ voronoi <- tibble(
   mutate(zone_id = row_number())
 ```
 
+Peforming a spatial join matches each point to a Voronoi polygon. Then the data can be collapses to polygon-level counts and then re-joined the polygon shape definitions:
+
 ```{r aggregate-group-counts}
 people <- city |>
   st_as_sf(coords = c("x", "y")) |>
@@ -211,6 +206,8 @@ voronoi_groups <- voronoi |>
   mutate(across(all_of(group_cols), ~ replace_na(.x, 0)))
 ```
 
+Finally, we can plot the composition of each polygon:
+
 ```{r voronoi-group-plot, echo=FALSE}
 voronoi_groups |>
   mutate(
@@ -234,18 +231,14 @@ voronoi_groups |>
   theme_void()
 ```
 
-### Polygons as neighborhoods
+### Segregation measurement using raw polygons
 
-For aggregated data, I pass a vector of group count columns. With
-`surface = "raw"`, each polygon's counts are assigned to its representative
-point, which by default is a point on the surface. With distinct points,
-`bands = 0` uses each polygon's own composition and gives the non-spatial
-indices.
+When using aggregated data, we typically have a set of columns counting the numbers of different, mutually exclusive groups in each polygon. We can pass these in for the measurement of categorical segregation using a vector of column names supplied to the `variables` argument. With `surface = "raw"`, each polygon's counts are assigned to its representative point, which, by default is determined using the `st_point_on_surface()` function. With distinct points, `bands = 0` uses each polygon's own composition and gives the non-spatial indices. Additional bandwidths are based on the distance between each polygon's representative point. 
 
 ```{r aggregate-nonspatial}
-result_polygons <- seg_measure(
+result_polygons <- seg(
   voronoi_groups,
-  variables = group_cols,
+  variables = c("group_A", "group_B"),
   neighbors = "radius",
   bands = c(0, bands),
   weighting = "biweight",
@@ -255,15 +248,16 @@ result_polygons <- seg_measure(
 )
 ```
 
-### Grid-based surfaces
+### Segration measurement via rasterization
 
-We can instead distribute the polygon counts over a grid. I compare
-`surface = "grid"`, which distributes the counts, with `surface = "pycno"`,
-which then smooths each group's counts while preserving effective zone totals.
-I request polygon geometry for the output so I can map the grid cells.
+Rather than using polygons directly, we can instead rasterize, distributing each polygon's counts over a regular grid. A crude approach is to create a grid and then match grid cells to (1) polygons that contain the grid cell's centroid, or, lacking that, (2) the polygon whose centroid is closest to the grid cell's centroid. We can then assign the polygon's population to the grid cells based on an evenness assumption. Essentially, we assume the population is evenly apportioned across any grid cells matched to the polygon. This means accepting the existence of strong population discontinuities at boundaries between polygons. This is accomplished by specifying `surface="grid"`.
+
+But one could also apply smoothing to these gridded counts prior to measuring segregation. `segcetera` implements a population-count-preserving technique known as *pycnophylactic smoothing*, which is obtained by specifying `surface="pycno"`. Pycnophylactic smoothing iteratively reapportions each group's population to ensure smoother transitions across grid cells as one approaches the boundaries of the original polygons. This tends to shift the population of a given polygon towards constituent grid cells that are nearer to adjacent polygons with higher densities, and away from adjacent polygons with lower densities. Because the smoothing is done on a per-group basis, this also means that the composition can be shifted even if two polygons have the same overall population density. Given two adjacent polygons, one dominated by Group A and the other dominated by Group B, the Group B population in the first polygon will be shifted towards the second polygon, and the Group A population in the second polygon will be shifted towards grid cells near the first polygon.
+
+We can generate segregation statistics and local environments for these two approaches using the `seg` calls below:
 
 ```{r aggregate-grid}
-result_grid <- seg_measure(
+result_grid <- seg(
   voronoi_groups,
   variables = group_cols,
   neighbors = "radius",
@@ -277,7 +271,7 @@ result_grid <- seg_measure(
   surface_geometry = "polygons"
 )
 
-result_pycno <- seg_measure(
+result_pycno <- seg(
   voronoi_groups,
   variables = group_cols,
   neighbors = "radius",
@@ -292,8 +286,7 @@ result_pycno <- seg_measure(
 )
 ```
 
-At band zero, the maps show each cell's own composition. For this example,
-I plot the share of group B before and after smoothing.
+The maps below compare the population composition for each cell using the two gridding techniques. Each cell's own composition after gridding and, in the pycnophylactic case, smoothing, is obtained by specifying the `bands=0` option. In this particular case, the pycnophylactic smoothing does a surprisingly good job of recovering a pattern that resembles the underlying population distribution, particularly in the upper left quadrant.
 
 ```{r localenv-grid}
 bind_rows(
@@ -310,15 +303,13 @@ bind_rows(
     high = "red",
     midpoint = 0.5
   ) +
-  facet_wrap(vars(raster), ncol = 3)
+  facet_wrap(vars(raster), ncol = 3) +
+  theme_void()
 ```
 
-### Comparing the approaches
+## Comparing approaches
 
-Because we started with simulated microdata, we can compare estimates from the
-polygons and grids with those from the individual records. At the smallest
-bandwidths, moving a population from its observed locations to representative
-points or grid cells can change which neighbors are included.
+Using the saved results from the above calls, we can compare the spatial segregation curves obtained when applying measurements to the original micro-data, polygon-aggregated data, gridded data, and gridded-and-smoothed data.
 
 ```{r micro-vs-polygon-vs-grid}
 bind_rows(
@@ -334,16 +325,43 @@ bind_rows(
   facet_wrap(vars(measure))
 ```
 
-# Adding ordinal and continuous variables
+Data aggregation seems to imply different compromises at small and medium spatial scales in this case. At the smallest spatial scales, data aggregation leads us to understate the extent of segregation. Among the aggregated methods, a gridded-then-smoothed approach comes closest at the smallest scales. But at small-to-medium spatial scales, aggregated methods overstate the degree of segregation, and this overstatement is actually worse with the gridded-then-smoothed approach. So, at least in this case, gridding and smoothing do not present an across-the-board improvement to segregation measurement.
+
+The compromises I identify above pertain to this particular population and aggregation method, and may not generalize to other populations, variables, and geographic data configurations. But the exercise serves as a warning: Users should examine the sensitivity of empirical claims to the methods used to deal with geographic aggregation.
+
+# Ordinal and continuous variables
+
+Up to now, we have used syntactic shorthands that work only for a single categorical covariate or covariate set (e.g., a "race" factor variable, or a set of racial group counts). But the simulated data---and many users' empirical data---also include ordinal and continuous covariates. Performing segregation measurement using these covariates requires an adjustment to our syntax. Specifically, it means supplying a list of specifications to the `variables` argument. The list contains one or more calls to the `seg_categorical()`, `seg_ordinal()`, or `seg_continuous()` helper functions.
 
 ## Individual-level data
 
-Now I add status and resources to the same analysis. Status is an ordered
-factor, so `seg_ordinal()` uses its level order. Resources are numeric, so
-`seg_continuous()` uses their observed values. I specify all three variables
-in a named list so they can share one neighbor search. For resources,
-`summary` sets the quartile groups used for local shares, exposure, and
-pairwise comparisons. The overall rank-order indices use the full distribution.
+We can start with the ideal case, where we have geographic micro-data giving the positions and attributes of individual persons or households. The spatial distributions of status and resources are as follows:
+
+```{r status-resource-dists, echo=FALSE }
+city |>
+  ggplot(aes(x, y, color = status)) +
+  geom_point() +
+  coord_equal() +
+  theme_void() +
+  labs(title = "Status distribution") +
+  scale_color_viridis_d(option = "mako", name = "Status")
+
+city |>
+  ggplot(aes(x, y, color = resources)) +
+  geom_point() +
+  coord_equal() +
+  theme_void() +
+  labs(title = "Resource distribution") +
+  scale_color_viridis_c(
+    option = "magma",
+    name = "Resources",
+    transform = "log10"
+  )
+```
+
+I construct a named `micro_variables` list containing calls to `seg_categorical()` for the group variable (reproducing the measures presented above), as well as a call to `seg_ordinal()` for the status variable, and `seg_continuous()` for the continuously distributed resources variable. Providing these variables in a single named list, which is then passed to the `seg()` call, offers computational efficiency: the neighbor search can be done once and then re-used for each covariate. This can make a big difference for large data sets.
+
+Note that for the `seg_continuous()` call, we can further specify how to summarize the population both for local environments and our exposure measures. In this case, we will return the shares of the overall population resource quartiles in each local environment, and then, at the aggregate level, exposures of each population resource quartile to itself and the other quartiles.
 
 ```{r micro-multiple-variables}
 micro_variables <- list(
@@ -354,7 +372,7 @@ micro_variables <- list(
     summary = list(type = "shares", probs = c(0.25, 0.5, 0.75))
   )
 )
-result_micro <- seg_measure(
+result_micro <- seg(
   city,
   variables = micro_variables,
   coords = c("x", "y"),
@@ -365,38 +383,113 @@ result_micro <- seg_measure(
 )
 ```
 
+We can plot the segregation curves for all of the covariates and measures using the `as.data.frame` method and the `what="indices"` argument. In this case, the `as.data.frame()` method returns a tidy data frame that includes the names from the list provided to the `variables` argument (`micro_variables` in the above code). These names ("group", "status", and "resources" in this case) are listed in the `variable` column of the resulting dataset.
+
 ```{r micro-multiple-curves}
 result_micro |>
   as.data.frame(what = "indices") |>
   ggplot(aes(band, value, color = measure)) +
   geom_line() +
-  facet_wrap(vars(variable)) +
-  labs(x = "Bandwidth", y = "Segregation index")
+  facet_wrap(vars(variable), nrow = 2) +
+  labs(x = "Bandwidth", y = "Segregation index") +
+  theme(
+    aspect.ratio = 1,
+    legend.position = "inside",
+    legend.position.inside = c(.75, 0.2)
+  )
 ```
 
-Here I map the local share of the top resource quartile. The reporting group
-labels are stored in the result, so I can select the highest group directly.
+We can use the `st_as_sf` method to obtain local environments. In this case I request the local environments for resources only and for a subset of bandwidths. Note that the `category` variable distinguishes global income quartiles, in line with the `probs = c(0.25, 0.5, 0.75)` specification in the `seg_continuous()` call:
 
 ```{r resource-local-environments}
-resource_groups <- result_micro$analyses$resources$definition$summary$groups$labels
+localenv_micro <-
+  st_as_sf(result_micro, variables = "resources", bands = c(100, 200, 400, 800))
 
-result_micro |>
-  st_as_sf(variables = "resources", bands = c(100, 500)) |>
-  filter(variable == "resources", category == tail(resource_groups, 1)) |>
+localenv_micro |> head()
+```
+
+We can then map the composition of the local environments in terms of the share of the local population in the top resource quartile:
+
+```{r resource-localenv-map}  
+resource_groups <- unique(localenv_micro$category)
+localenv_micro |>
+  filter(category == tail(resource_groups, 1)) |>
   ggplot(aes(colour = value)) +
-  geom_sf() +
+  geom_sf(size = 0.3) +
   facet_wrap(~band, labeller = label_both) +
-  scale_colour_viridis_c(limits = c(0, 1), name = "Q4\nShare") +
+  scale_colour_viridis_c(
+    limits = c(0, 1),
+    option = "magma",
+    name = "Q4\nShare"
+  ) +
   coord_sf(datum = NA) +
-  theme_void()
+  theme_void() +
+  labs(
+    title = "Resource composition of local environments",
+    subtitle = "select bandwidths"
+  )
+```
+
+## Pairwise indices and exposures
+
+For variables that have more than two categories, we can go beyond the global measures of segregation, and also obtain pairwise measures. For example, we might be interested in the segregation of distinct ordinal status groups from one another. We can plot pairwise segregation curves for these groups by specifying the `what="pairwise"` argument to `as.data.frame`:
+
+```{r extract_pairwise_indices} 
+pairwise_micro <- as.data.frame(result_micro, what = "pairwise")
+head(pairwise_micro)
+```
+
+This returns a tidy data frame of pairwise indices for all measures, variables, and bandwidths. We can filter this down to just the information theory index and the status variable, then plot it for different comparisons, where the groups being compared are stored in the `group_a` and `group_b` columns.
+
+```{r plot_pairwise_indices}
+pairwise_micro |>
+  filter(measure == "information", variable == "status") |>
+  ggplot(aes(
+    band,
+    value,
+    color = interaction(group_a, group_b, sep = " v. ")
+  )) +
+  geom_line() +
+  labs(
+    title = "Pairwise status segregation",
+    x = "Bandwidth",
+    y = "Information theory index"
+  ) +
+  scale_color_discrete(name = "Comparison")
+```
+
+We can also obtain pairwise exposure measures, representing the average share of each target group in the local environments of members of each reference group.
+
+```{r extract_exposures} 
+exposure_micro <- as.data.frame(result_micro, what = "exposure")
+head(exposure_micro)
+```
+
+Plotting these results shows in quantitative terms what we can already intuit from directly plotting the micro-data: members of each status group disproportionately share local environments with those of the same status, especially at low bandwidths, and especially in the case of those with low and high status.
+
+```{r plot_exposures}
+exposure_micro |>
+  filter(variable == "status") |>
+  ggplot(aes(
+    band,
+    value,
+    color = interaction(target, sep = " v. ")
+  )) +
+  geom_line() +
+  labs(
+    title = "Exposures to different status groups",
+    subtitle = "by status of the reference group",
+    x = "Bandwidth",
+    y = "Exposure"
+  ) +
+  facet_wrap(vars(reference)) +
+  scale_color_discrete(name = "Target group")
+
 ```
 
 ## Aggregated data
 
-I use the same zones as above. The status counts use the original categories.
-For resources, I cut the citywide distribution into deciles and count the
-number of people in each interval. Pivoting the variables to long form before
-counting gives marginal counts for each variable.
+As before, we can also perform calculations using aggregated data for continuous and ordinal covariates, here aggregating into the Voronoi zones defined previously. In this case, we have to break the continuously valued micro-data into intervals. I cut the distribution into deciles and count the number of people in each decile in each polygon. Pivoting the variables to long form before counting gives marginal counts for each variable.
 
 ```{r aggregate-multiple-counts}
 attribute_counts <- people |>
@@ -413,10 +506,7 @@ voronoi_counts <- voronoi_groups |>
   mutate(across(all_of(c(status_cols, resource_cols)), ~ replace_na(.x, 0)))
 ```
 
-In the count specifications, I list ordinal categories and resource intervals
-from lowest to highest. It is the order in `vars`, not the order of the columns
-in the data frame, that establishes their meaning. I use interval counts for
-resources because the polygons record the number of people in each decile.
+We calculate segregation measures and local environments using the `seg()` function again. This is similar to the micro-data case, but now the order of column names provided to the `vars` argument in `seg_ordinal()` and `seg_continuous()` matters. Specifically, the vector of names must be ordered from lowest to highest. It is the order in `vars`, not the order of the columns in the data frame, that establishes their ordering for measurement purposes. The `representation="intervals"` argument indicates that the data represent counts in bins spanning ranges of values. However, a separate vector of exact values, supplied via the `scores` argument, can be used if each bin corresponds to exactly one value. This could be the case if one is measuring, for example, age segregation in one-year bins.
 
 ```{r count-specifications}
 count_variables <- list(
@@ -428,7 +518,7 @@ count_variables <- list(
     summary = list(type = "shares", probs = c(0.25, 0.5, 0.75))
   )
 )
-result_counts <- seg_measure(
+result_counts <- seg(
   voronoi_counts,
   variables = count_variables,
   bands = bands,
@@ -439,10 +529,9 @@ result_counts <- seg_measure(
 )
 ```
 
-With decile counts, the quartile boundaries can fall inside an interval.
-The warning identifies the proportional allocation used to report those
-quartile shares. We can compare the resulting segregation curves with the
-ones based on individual records.
+With decile counts, the quartile boundaries can fall inside an interval. The warning identifies the proportional allocation used to report those quartile shares.
+
+We can compare the resulting global segregation curves with the ones based on individual records.
 
 ```{r multiple-micro-vs-counts}
 bind_rows(
@@ -457,17 +546,16 @@ bind_rows(
   labs(x = "Bandwidth", y = "Information theory index")
 ```
 
+
 # Comparing patterns in parallel
 
-We now compare the original city with three alternatives. I vary the number
-of cycles and the noise in the agent scores, holding the remaining settings
-fixed. I reset the seed so the cases start with the same random draws.
+We now compare the original city with three alternatives. I vary the number of cycles and the noise in the agent scores. The alternatives use a hexagonal candidate grid. I reset the seed before generating each alternative.
 
 ```{r simulate-comparison-patterns}
-scenarios <- crossing(cycles = c(1, 3), noise.agents = c(0.1, 1.5))
+scenarios <- crossing(cycles = c(1, 3), noise.agents = c(0, 0.5))
 patterns <- Map(
   function(cycles, noise.agents) {
-    if (cycles == 1 && noise.agents == 0.1) {
+    if (cycles == 1 && noise.agents == 0) {
       return(city)
     }
     set.seed(2026)
@@ -495,10 +583,21 @@ names(patterns) <- paste0(
 )
 ```
 
-Each call to `seg_measure()` handles all three variables. I distribute the
-cities across two PSOCK workers, asking for the overall indices only. The
-workers use the same variable specifications and bandwidths so the resulting
-curves are comparable.
+We can plot these patterns as follows:
+
+```{r plot-comparison-patterns}
+patterns |>
+  bind_rows(.id = "pattern") |>
+  ggplot(aes(x, y, color = group)) +
+  geom_point(size = 0.3) +
+  coord_equal() +
+  theme_void() +
+  facet_wrap(vars(pattern), nrow = 2) +
+  labs(title = "Groups") +
+  scale_color_discrete(palette = c("red", "blue"), name = "group")
+```
+
+`seg` is written without multithreading under the assumption that in most cases, users will want to measure segregation across multiple different cases. In this situation, the measurement is embarrassingly parallelizable, and each measurement case (e.g., a city or a year) can be assigned to a different worker. The code below shows how one can manage this using the `parallel` package included with `R` and maintained by the R Core Team. Here, I use PSOCK workers, an approach that tends to work well across platforms. I use two workers, with each worker then handling two patterns. Each call to `seg()` handles all three variables, but now I only request the overall information theory indices, not local environments, pairwise measures, or exposures. The workers use the same variable specifications and bandwidths so the resulting curves are comparable.
 
 ```{r parallel-patterns}
 cluster <- parallel::makePSOCKcluster(2L)
@@ -513,7 +612,7 @@ result_patterns <- tryCatch(
       cluster,
       patterns,
       function(x, variables, bands) {
-        segcetera::seg_measure(
+        segcetera::seg(
           x,
           variables = variables,
           coords = c("x", "y"),
@@ -531,8 +630,7 @@ result_patterns <- tryCatch(
 )
 ```
 
-I bind the results into one table with a column identifying the case, then
-plot how segregation for each variable changes with bandwidth.
+I apply the `as.data.frame` method to the resulting list of `seg_result` objects, binding them together into a single tibble with a column identifying the corresponding pattern, then plot how segregation for each variable changes with bandwidth.
 
 ```{r patterns-indices}
 result_patterns |>
@@ -540,11 +638,16 @@ result_patterns |>
   bind_rows(.id = "pattern") |>
   ggplot(aes(x = band, y = value, group = pattern, color = pattern)) +
   geom_line() +
-  facet_wrap(vars(variable)) +
-  labs(x = "Bandwidth", y = "Information theory index")
+  facet_wrap(vars(variable), nrow = 2) +
+  labs(x = "Bandwidth", y = "Information theory index") +
+  theme(
+    aspect.ratio = 1,
+    legend.position = "inside",
+    legend.position.inside = c(0.75, 0.2)
+  )
 ```
 
-The [multiple-variable guide](segcetera-multiple-variables.html) gives measurement
-definitions and sources. The [surface guide](segcetera-surface-construction.html)
-examines allocation, smoothing, and conservation. For supplied adjacency or road
-networks, see [network segregation](segcetera-networks.html).
+
+# Further information
+
+There's more to the package than what is demonstrated in this vignette. There's a technical vignette explaining the different measures and details of their [formulas and computation](segcetera-multiple-variables.html). More information about surface construction and pycnophylactic smoothing can be found in the [surface guide](segcetera-surface-construction.html). And information about how to use `segcetera` for network data can be found in the [network segregation overview](segcetera-networks.html).

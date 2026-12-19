@@ -1,4 +1,6 @@
-.Rproj.user
+*.Rproj
+*.code_workspace
+.Rproj.user/
 .Rhistory
 .RData
 .Ruserdata
@@ -15,3 +17,4 @@ air.toml
 # Local agent guidance and chat routing; never publish.
 /AGENTS.md
 /project/TEAM.local.md
+/project/benchmarks/results/

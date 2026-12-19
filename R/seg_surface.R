@@ -6,7 +6,7 @@
 #'
 #' Redistribute polygon counts over a regular grid, with optional
 #' pycnophylactic smoothing. This uses the same surface construction as
-#' [seg_measure()] and returns the grid without computing neighborhoods or indices.
+#' [seg()] and returns the grid without computing neighborhoods or indices.
 #'
 #' @param x An sf object with polygon or multipolygon geometry.
 #' @param vars Names or integer positions of one or more numeric count columns.
@@ -21,7 +21,7 @@
 #'   one hundredth of the shorter bounding-box dimension.
 #'   Set `surface_geometry` to `"points"`, `"polygons"`, or `"none"`
 #'   (default). For pycno, `max_iter` and `converge` control iteration and
-#'   convergence. See [seg_measure()] for surface and fallback details.
+#'   convergence. See [seg()] for surface and fallback details.
 #' @return A list containing grid cell centers (`coords`), a matrix of
 #'   redistributed counts (`data`), optional cell `geometry`, source-zone
 #'   row numbers (`id`), the source `crs`, and `surface_info` with grid,
@@ -34,7 +34,7 @@
 #' grid <- seg_surface(zones, c("A", "B"), nrow = 2, ncol = 4,
 #'                       surface_geometry = "polygons")
 #' sf::st_sf(as.data.frame(grid$data), geometry = grid$geometry)
-#' @seealso [seg_measure()]
+#' @seealso [seg()]
 #' @export
 seg_surface <- function(x, vars, surface = c("grid", "pycno"),
                           ..., surface_audit = FALSE, verbose = FALSE) {
@@ -51,62 +51,25 @@ seg_surface <- function(x, vars, surface = c("grid", "pycno"),
     stop("'surface_audit' must be TRUE or FALSE", call. = FALSE)
   counts <- .seg_counts(list(counts = vars, na.action = "fail"),
                          sf::st_drop_geometry(x))
-  result <- .seg_surface(x, coords = NULL, data = counts, surface = surface,
+  result <- .seg_surface(x, data = counts, surface = surface,
                           args = list(...), audit = surface_audit, verbose = verbose)
   result$crs <- sf::st_crs(x)
   result
 }
 
-# Prepares all variables in one gridding pass for seg_measure(), then recompiles
-# each variable on the shared grid while retaining its reporting groups.
-.seg_surface_variables <- function(x, checked, variables, compiled, population,
-                                    measures, surface, dots, audit, verbose) {
-  sizes <- vapply(compiled, function(z) ncol(z$counts), integer(1))
-  ends <- cumsum(sizes)
-  columns <- Map(seq.int, ends - sizes + 1L, ends)
-  combined <- do.call(cbind, lapply(compiled, function(z) z$counts))
-  colnames(combined) <- make.unique(unlist(lapply(compiled, function(z) z$metadata$labels)))
-  reference <- which(vapply(compiled, function(z) identical(z$mass, population), logical(1)))
-  if (!length(reference)) {
-    reference_column <- ncol(combined) + 1L
-    combined <- cbind(combined, population)
-    colnames(combined)[reference_column] <- make.unique(c(colnames(combined)[-reference_column],
-                                                         ".population"))[reference_column]
-  }
-  prepared <- .seg_surface(x, checked$coords, combined, surface, dots, audit, verbose)
-  population <- if (length(reference)) {
-    rowSums(prepared$data[, columns[[reference[1L]]], drop = FALSE])
-  } else prepared$data[, reference_column]
-  recompiled <- Map(function(spec, config, selected) {
-    counts <- prepared$data[, selected, drop = FALSE]
-    colnames(counts) <- config$metadata$labels
-    if (config$type == 3L) spec$scores <- config$scores
-    .seg_compile(spec, counts, population, measures,
-                   resolution = config$summary_config, counts = counts)
-  }, variables, compiled, columns)
-  checked$coords <- as.matrix(prepared$coords)
-  checked$data <- as.data.frame(prepared$data)
-  checked$geometry <- prepared$geometry
-  prepared$surface_info$variables <- setNames(columns, names(variables))
-  list(checked = checked, population = population, compiled = recompiled,
-       surface_info = prepared$surface_info)
-}
-
 #' Construct a population surface for spatial segregation calculations
 #'
 #' `.seg_surface()` prepares the coordinate and count matrix that will be passed
-#' to the segregation engine. The `"raw"` surface returns the input coordinates
-#' and data unchanged. The `"grid"` and `"pycno"` surfaces require polygonal
+#' to the segregation engine. The `"grid"` and `"pycno"` surfaces require polygonal
 #' `sf` input and redistribute polygon counts to a regular square grid before
 #' optionally applying pycnophylactic smoothing.
-#' Shared by `seg_measure()` and `seg_surface()` after count preparation.
+#' Shared by `seg()` and `seg_surface()` after count preparation.
 #'
-#' @param x Input object supplied to `seg_measure()`. Grid-based surfaces require an
+#' @param x Input object supplied to `seg()`. Grid-based surfaces require an
 #'   `sf` object with polygon geometry.
-#' @param coords Numeric two-column coordinate matrix extracted from `x`.
 #' @param data Numeric matrix of group counts.
-#' @param surface Character scalar. One of `"raw"`, `"grid"`, or `"pycno"`.
-#' @param args Named list of surface options passed through `...` from `seg_measure()`.
+#' @param surface Character scalar: `"grid"` or `"pycno"`.
+#' @param args Named list of surface options passed through `...` from `seg()`.
 #' @param audit Logical. If `TRUE`, retain surface-construction intermediates.
 #' @param verbose Logical. If `TRUE`, report timing messages.
 #'
@@ -116,25 +79,12 @@ seg_surface <- function(x, vars, surface = c("grid", "pycno"),
 #' @noRd
 .seg_surface <- function(
   x,
-  coords,
   data,
   surface,
   args,
   audit = FALSE,
   verbose = FALSE
 ) {
-  if (surface == "raw") {
-    return(list(
-      coords = coords,
-      data = data,
-      geometry = NULL,
-      surface_info = list(
-        type = "raw",
-        fallback = list(count = 0L, ids = integer(), cells = integer()),
-        audit = NULL
-      )
-    ))
-  }
   if (!inherits(x, "sf")) {
     stop("surface = '", surface, "' requires 'x' to be an sf object", call. = FALSE)
   }
@@ -197,7 +147,12 @@ seg_surface <- function(x, vars, surface = c("grid", "pycno"),
 #' @noRd
 .seg_grid <- function(x, data, args, audit = FALSE) {
   template <- .seg_grid_template(x, args)
-  zone_ids <- .seg_rasterize_zones(x, template)
+  zones <- x
+  zones$.seg_zone_id <- seq_len(nrow(zones))
+  zone_raster <- terra::rasterize(terra::vect(zones), template,
+    field = ".seg_zone_id", background = NA, touches = FALSE)
+  zone_ids <- as.integer(terra::values(zone_raster, mat = FALSE))
+  rm(zones, zone_raster)
   fallback <- .seg_fallback_counts(zone_ids, x, data, template)
   values <- .seg_distribute_counts(zone_ids, data)
 
@@ -266,30 +221,6 @@ seg_surface <- function(x, vars, surface = c("grid", "pycno"),
     crs = st_crs(x)$wkt)
 }
 
-#' Rasterize source polygon identifiers
-#'
-#' Assigns each grid cell to the polygon containing its centroid. The returned
-#' vector uses `NA` for cells outside the source polygons.
-#'
-#' @param x Polygonal `sf` object.
-#' @param template Terra raster template.
-#'
-#' @return Integer vector of source polygon row numbers, one value per raster
-#'   cell.
-#'
-#' @noRd
-.seg_rasterize_zones <- function(x, template) {
-  x$.seg_zone_id <- seq_len(nrow(x))
-  zone_raster <- terra::rasterize(
-    terra::vect(x),
-    template,
-    field = ".seg_zone_id",
-    background = NA,
-    touches = FALSE
-  )
-  as.integer(terra::values(zone_raster, mat = FALSE))
-}
-
 #' Distribute polygon counts over assigned grid cells
 #'
 #' Divides each source polygon's group counts evenly across all grid cells
@@ -325,7 +256,7 @@ seg_surface <- function(x, vars, surface = c("grid", "pycno"),
 #' then identifies the grid cell containing a representative interior point.
 #' Their counts are subsequently added directly to that grid cell. When several
 #' missing polygons select the same cell, their counts are summed.
-#' Called by `.seg_grid()` for both `seg_measure()` gridded surface modes.
+#' Called by `.seg_grid()` for both `seg()` gridded surface modes.
 #'
 #' @param zone_ids Integer vector of source polygon identifiers.
 #' @param x Polygonal `sf` object.
@@ -360,7 +291,7 @@ seg_surface <- function(x, vars, surface = c("grid", "pycno"),
 #' Drop unused grid cells and attach optional geometry
 #'
 #' Keeps cells assigned to source polygons and returns the compact
-#' representation expected by `seg_measure()`.
+#' representation expected by `seg()`.
 #'
 #' @param grid Full grid list from `.seg_grid()`.
 #' @param crs Coordinate reference system for returned geometry.
@@ -454,7 +385,7 @@ seg_surface <- function(x, vars, surface = c("grid", "pycno"),
 
 #' Report the outcome of grid fallback assignment
 #'
-#' Called by `.seg_surface()` so `seg_measure()` can report successes and
+#' Called by `.seg_surface()` so `seg()` can report successes and
 #' failures together and explain the smoothing implications for pycno.
 #'
 #' @param fallback Fallback assignment list from `.seg_fallback_counts()`.

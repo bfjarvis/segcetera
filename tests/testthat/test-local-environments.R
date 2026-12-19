@@ -3,7 +3,7 @@ test_that("weighted local quantiles use global midranks and preserve ties", {
     v = c(0, 0, 20, 100), w = c(1, 3, 2, 4))
   summary <- list(type = "quantiles", probs = c(.1, .5, .9))
   run <- function(d, spec) {
-    seg_measure(d, list(v = spec), coords = c("x", "y"), bands = c(1, 4),
+    seg(d, list(v = spec), coords = c("x", "y"), bands = c(1, 4),
       weighting = "unweighted", output = "full")
   }
   r <- run(d, seg_continuous(vars = "v", weights = "w", summary = summary))
@@ -25,7 +25,7 @@ test_that("weighted local quantiles use global midranks and preserve ties", {
 test_that("interval quantiles and shares use the same linear CDF model", {
   d <- data.frame(x = 1:3, y = 0, a = c(2, 0, 0), b = c(0, 1, 1), c = c(0, 1, 5))
   run <- function(d, columns, summary) {
-    suppressWarnings(seg_measure(d, list(v = seg_continuous(vars = columns,
+    suppressWarnings(seg(d, list(v = seg_continuous(vars = columns,
       representation = "intervals", summary = summary)), coords = c("x", "y"),
       bands = 0, weighting = "unweighted", output = "full"))
   }
@@ -57,11 +57,11 @@ test_that("local summaries follow kernels and proportional kNN boundaries", {
   }
   spec <- list(v = seg_continuous(vars = "v", weights = "w",
     summary = list(type = "quantiles", probs = probabilities)))
-  radius <- seg_measure(d, spec, coords = c("x", "y"), bands = 4,
+  radius <- seg(d, spec, coords = c("x", "y"), bands = 4,
     weighting = "exponential", output = "full")
   expect_equal(unname(radius$analyses$v$env[[1]][1, ]),
     inverse(d$w * exp(-abs(d$x) / 4)))
-  nearest <- seg_measure(d, spec, coords = c("x", "y"), neighbors = "knn", bands = 4,
+  nearest <- seg(d, spec, coords = c("x", "y"), neighbors = "knn", bands = 4,
     weighting = "unweighted", output = "full")
   expect_equal(unname(nearest$analyses$v$env[[1]][1, ]), inverse(c(1, 1, 2, 0)))
   expect_equal(nearest$analyses$v$knn$min_population, 4)
@@ -76,9 +76,9 @@ test_that("summary choices preserve scalar indices and ordinal behavior", {
     ordinal = seg_ordinal(vars = "o"),
     ordinal_quantiles = seg_ordinal(vars = "o", localenv = "quantiles"))
   for (mode in c("radius", "knn")) {
-    r <- seg_measure(d, specs, coords = c("x", "y"), bands = c(1, 3),
+    r <- seg(d, specs, coords = c("x", "y"), bands = c(1, 3),
       neighbors = mode, output = "full")
-    indices <- seg_measure(d, specs, coords = c("x", "y"), bands = c(1, 3), neighbors = mode)
+    indices <- seg(d, specs, coords = c("x", "y"), bands = c(1, 3), neighbors = mode)
     expect_equal(as.data.frame(r), as.data.frame(indices), tolerance = 1e-12)
     for (name in c("quantiles", "custom")) {
       scalar <- c("d", "h", "r", "s")
@@ -100,7 +100,7 @@ test_that("summary choices preserve scalar indices and ordinal behavior", {
 
 test_that("local shares do not require exposure calculation", {
   d <- data.frame(x = 1:10, y = 0, v = 1:10, o = ordered(rep(letters[1:2], each = 5)))
-  r <- seg_measure(d, list(v = seg_continuous(vars = "v", summary = list(probs = .5)),
+  r <- seg(d, list(v = seg_continuous(vars = "v", summary = list(probs = .5)),
     o = seg_ordinal(vars = "o", localenv = list(type = "shares", probs = c(0, .5, 1)))),
     coords = c("x", "y"), measures = "information", bands = 20,
     weighting = "unweighted", output = "full")
@@ -113,7 +113,7 @@ test_that("local shares do not require exposure calculation", {
 test_that("empty local summaries and mixed sf extraction retain focal rows", {
   d <- data.frame(x = c(0, 10, 20), y = 0, g = c("a", "b", "b"), v = c(NA, 1, 2))
   x <- sf::st_as_sf(d, coords = c("x", "y"), crs = 3857, sf_column_name = "location")
-  r <- seg_measure(x, list(g = seg_categorical(vars = "g"),
+  r <- seg(x, list(g = seg_categorical(vars = "g"),
     v = seg_continuous(vars = "v", na.action = "omit",
       summary = list(type = "quantiles"))), bands = 0, output = "localenv")
   expect_true(all(is.na(r$analyses$v$env[[1]][1, ])))
@@ -129,7 +129,7 @@ test_that("empty local summaries and mixed sf extraction retain focal rows", {
 
 test_that("continuous environment storage stays compact at large bandwidths", {
   d <- data.frame(x = seq(0, 1, length.out = 500), y = 0, v = seq_len(500))
-  r <- seg_measure(d, list(v = seg_continuous(vars = "v",
+  r <- seg(d, list(v = seg_continuous(vars = "v",
     summary = list(type = "quantiles", probs = seq(.1, .9, .1)))),
     coords = c("x", "y"), bands = c(1, 2, 3), weighting = "unweighted", output = "full")
   expect_equal(dim(r$analyses$v$env[[3]]), c(500L, 9L))

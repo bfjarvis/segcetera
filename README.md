@@ -1,25 +1,32 @@
-# segcetera
+# segcetera 
+
+<img src="man/figures/logo.png" align="right" width="360" alt="segcetera logo" />
 
 **segcetera** is an R package for measuring segregation in individual records,
 small-area population counts, and networks. It implements categorical, ordinal,
 and continuous segregation measures based on the work of Reardon and colleagues,
-with a common interface for geographic and network neighborhoods.
+with a common interface for analyzing segregation in geographic and network data.
 
-Use it to study how segregation changes with neighborhood scale, describe the
-population surrounding each location, and calculate groups' exposure to one
-another. Examples include segregation by ethnicity, education, and income.
+Use it to study how segregation changes with neighborhood scale, describe the 
+population surrounding each location, rasterize your population, perform repeated 
+measures over time, and calculate groups' exposures to one another. 
 
-segcetera provides:
+Importantly, segcetera is designed with speed and efficiency in mind. The goal 
+has been to enable workflows for population scale data sets, with records 
+that span multiple, repeated measurement instances.
 
-- Dissimilarity, information theory, relative diversity, and square-root indices,
+segcetera supports:
+
+- Dissimilarity, information theory, relative diversity, and n-root indices,
   plus exposure and isolation summaries.
 - Fixed-distance and population nearest-neighbor neighborhoods, with spatial
   weighting options.
+- Regular-grid searches that reuse offsets and radius weights across locations.
 - Analysis of several variables in one call, sharing neighborhood searches.
-- Local population compositions and income-rank summaries, with tabular and
-  spatial outputs for plotting.
-- Polygon population surfaces and neighborhoods defined by network hops or
-  travel costs.
+- Local population compositions and continuous-rank summaries, with tabular and
+  spatial outputs for downstream uses.
+- Rasterization and pycnophylactic smoothing of polygon population data.
+- Neighborhoods defined by network hops or travel costs.
 
 ## Installation
 
@@ -49,6 +56,12 @@ install.packages("tidyverse")
 
 ## A first analysis
 
+`seg()` is the main interface. Supporting public functions use the `seg_`
+prefix. A leading dot marks a private implementation helper: for example,
+`.seg_choose_backend()` is the internal counterpart of `seg_choose_backend()`.
+Use the public functions in analysis scripts; `segcetera::seg()` identifies the
+main function explicitly when other attached packages have the same name.
+
 Each row in this small example represents a person, with coordinates, a group,
 an ordered education category, and an income. The coordinates are synthetic
 planar units. For real geographic data, use a suitable projected coordinate system
@@ -75,7 +88,7 @@ variables <- list(
   income = seg_continuous(vars = "income")
 )
 
-result <- seg_measure(
+result <- seg(
   people,
   coords = c("x", "y"),
   variables = variables,
@@ -89,7 +102,8 @@ result <- seg_measure(
 result
 ```
 
-`variables` names the analyses and describes their inputs. Each `vars` argument
+`variables` argument, a user specifies the categories, statuses, resources etc. 
+to be analyzed. Each `vars` argument
 selects one observed-value column or multiple category-count columns.
 `bands` sets the neighborhood radii; the biweight kernel gives
 nearer residents more weight. `measures = "all"` requests the scalar indices and
@@ -157,7 +171,7 @@ Use `neighbors = "radius"` for physical distance bands. For adaptive neighborhoo
 use `neighbors = "knn"` and give population thresholds:
 
 ```r
-nearest <- seg_measure(
+nearest <- seg(
   people,
   coords = c("x", "y"),
   variables = variables,
@@ -221,7 +235,7 @@ areas <- tibble(
   income_low = c(30, 10), income_middle = c(15, 20), income_high = c(5, 20)
 )
 
-area_result <- seg_measure(
+area_result <- seg(
   areas,
   coords = c("x", "y"),
   variables = list(
@@ -261,6 +275,47 @@ pycnophylactic smoothing, preserving source-zone category totals through
 rescaling. See the [surface guide](vignettes/segcetera-surface-construction.Rmd) for
 resolution choices and count-conservation audits.
 
+Search defaults to `"auto"`. For radius neighborhoods, it uses brute force
+through 1,000 unique sites. Above that threshold, it uses grid offsets for
+square or hexagonal layouts and Boost for other layouts. For kNN, it always
+uses grid offsets for square or hexagonal layouts and Boost otherwise.
+Networks use Boost traversal.
+
+The chosen backend and explanation are stored in `result$neighbors$engine`
+and `result$neighbors$selection`. Inspect the heuristic separately with
+`seg_choose_backend(x, coords = c("x", "y"), neighbors = "radius")`. Explicit
+`search = "brute"`, `"boost"`, or `"grid"` overrides the heuristic. Known sparse
+lattices can specify their `grid_size`; explicit grid search also supports
+rectangular lattices.
+
+## Shared locations
+
+People recorded at the same coordinates, such as 100 m grid-cell centroids,
+share one spatial site. The engine combines their attribute distributions and
+calculates one local environment per site. Population-kNN takes a proportional
+fraction of the whole focal site's population when it exceeds the threshold.
+Exact continuous values remain available to the calculation.
+
+With `output = "full"` or `"localenv"`, `result$data` retains the input records
+and `result$site` maps those rows to the site-level coordinates, geometries,
+population totals, and local results. For example, expand one retained environment
+back to the input records with:
+
+```r
+result$analyses$group$env[[1]][result$site, , drop = FALSE]
+```
+
+Identical polygon geometries likewise share a site. Distinct shapes retain their
+own sites, even when their representative points coincide.
+
+## Repeated measurements
+
+For repeated measurements on the same geography, specify a case column, such
+as `case = "year"`. Neighbor searches are shared while each case keeps its own
+population and reference distributions. Result tables add a `case` column;
+individual results are available in `result$cases`. See the
+[repeated-measurements guide](vignettes/segcetera-cases.Rmd).
+
 ## Network neighborhoods
 
 Supply an edge list to define proximity by shortest-path hops or travel costs.
@@ -277,7 +332,7 @@ edges <- tibble(
 network <- seg_network(edges, cost = "minutes", units = "minutes")
 nodes <- people |> mutate(node = as.character(x))
 
-network_result <- seg_measure(
+network_result <- seg(
   nodes,
   variables = variables,
   network = network,
@@ -298,9 +353,11 @@ preparation with `sfnetworks`.
   simulated people to polygon counts and parallel comparisons across patterns.
 - [Multiple variables and methods](vignettes/segcetera-multiple-variables.Rmd): input
   choices, multi-variable workflows, and interpretation.
+- [Grid-offset search](vignettes/segcetera-grid-search.Rmd): reusable neighborhoods
+  and kernel weights for regular rectangular grids.
 - [Technical definitions](vignettes/segcetera-measure-definitions.Rmd): variation
   functions, normalizers, local contributions, and methodological sources.
-- Installed help: `?seg_measure`, `?seg_variables`, and `?seg_result`.
+- Installed help: `?seg`, `?seg_variables`, and `?seg_result`.
 - [GitHub Issues](https://github.com/bfjarvis/segcetera/issues): bug reports, feature
   requests, and questions about methods or workflows.
 
@@ -309,10 +366,18 @@ fork of [seg](https://github.com/syunhong/seg) by Seong-Yun Hong and David
 O'Sullivan. Attribution for reused code, example data, and other materials is
 retained in the package.
 
+## License
+
+segcetera is distributed under the [GNU General Public License, version 3 or
+later](https://cran.r-project.org/web/licenses/GPL-3), continuing the license of
+the original `seg` package. Third-party components retain their respective
+licenses and notices; see [third-party notices](inst/NOTICE.md) for Boost.
+
 ## AI assistance disclosure
 
 I used ChatGPT Codex, especially GPT-6 and GPT-6.1 Sol, extensively in developing
 this package. Its contributions spanned software design and implementation,
-refactoring, debugging, test development, documentation, examples, performance
-exploration, and visual design. All errors, omissions, and misinterpretations
-remain my responsibility.
+refactoring, debugging, test development, documentation, vignette composition, and
+benchmarking. Tests and worked examples are provided to establish technical 
+validity, but ultimately it is incumbent upon users to assess the package's suitability 
+for their applications and independently check substantive results.

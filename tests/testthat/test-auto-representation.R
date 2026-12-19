@@ -8,7 +8,7 @@ auto_representation_data <- function() {
 
 test_that("numeric and ordered microdata select their continuous representations", {
   d <- auto_representation_data()
-  result <- suppressWarnings(seg_measure(d, list(
+  result <- suppressWarnings(seg(d, list(
     numeric_auto = seg_continuous(vars = "value", weights = "weight"),
     numeric_exact = seg_continuous(vars = "value", weights = "weight",
                                     representation = "exact"),
@@ -27,7 +27,7 @@ test_that("count columns select intervals unless exact scores are supplied", {
   d <- data.frame(x = c(0, 10), y = 0, low = c(2, 0),
                   middle = c(1, 3), high = c(0, 2))
   columns <- c("low", "middle", "high")
-  result <- suppressWarnings(seg_measure(d, list(
+  result <- suppressWarnings(seg(d, list(
     auto = seg_continuous(vars = columns),
     intervals = seg_continuous(vars = columns, representation = "intervals"),
     scores = seg_continuous(vars = columns, scores = c(10, 20, 30)),
@@ -37,11 +37,11 @@ test_that("count columns select intervals unless exact scores are supplied", {
   expect_equal(result$analyses$auto, result$analyses$intervals)
   expect_equal(result$analyses$scores, result$analyses$exact)
   # The aggregated table represents the same weighted population as the microdata.
-  micro <- suppressWarnings(seg_measure(auto_representation_data(), list(
+  micro <- suppressWarnings(seg(auto_representation_data(), list(
     income = seg_continuous(vars = "band", weights = "weight")
   ), coords = c("x", "y"), bands = c(0, 20), output = "full"))
   expect_equal(result$analyses$auto$indices, micro$analyses$income$indices)
-  expect_error(seg_measure(d, list(income = seg_continuous(vars = columns,
+  expect_error(seg(d, list(income = seg_continuous(vars = columns,
     representation = "exact")), coords = c("x", "y"), bands = 0), "scores")
 })
 
@@ -49,15 +49,15 @@ test_that("explicit membership order provides an interval interpretation", {
   d <- auto_representation_data()
   d$band <- factor(d$band, levels = c("high", "low", "middle"), ordered = FALSE)
   spec <- seg_continuous(vars = "band", levels = c("low", "middle", "high"))
-  result <- suppressWarnings(seg_measure(d, list(income = spec), coords = c("x", "y"),
+  result <- suppressWarnings(seg(d, list(income = spec), coords = c("x", "y"),
                                    bands = 0))
   expect_identical(result$analyses$income$definition$representation, "intervals")
   expect_identical(result$analyses$income$definition$labels, c("low", "middle", "high"))
-  expect_error(seg_measure(d, list(income = seg_continuous(vars = "band")),
+  expect_error(seg(d, list(income = seg_continuous(vars = "band")),
     coords = c("x", "y"), bands = 0), "ordered factor or explicit 'levels'")
   expect_error(seg_continuous(vars = "band", representation = "exact",
     levels = c("low", "high")), "levels")
-  expect_error(seg_measure(d, list(income = seg_continuous(vars = "value",
+  expect_error(seg(d, list(income = seg_continuous(vars = "value",
     interpolation = "linear")), coords = c("x", "y"), bands = 0), "interpolation")
   expect_error(seg_continuous(vars = c("low", "high"),
     representation = "intervals", scores = c(1, 2)), "scores")
@@ -68,7 +68,7 @@ test_that("automatic interval selection is preserved through gridding", {
     c(xmin = 0, ymin = 0, xmax = 2, ymax = 1))), n = c(2, 1))
   d <- sf::st_sf(low = c(2, 1), high = c(1, 2), geometry = geometry)
   for (surface in c("grid", "pycno")) {
-    result <- suppressWarnings(seg_measure(d, list(
+    result <- suppressWarnings(seg(d, list(
       auto = seg_continuous(vars = c("low", "high")),
       explicit = seg_continuous(vars = c("low", "high"),
                                   representation = "intervals")

@@ -165,13 +165,12 @@ bands <- c(1, 500, 1000, 2000, 4000)
 providence_spseg <-
   providence |>
   select(all_of(group_cols)) |>
-  seg_measure(
+  seg(
     variables = list(race = seg_categorical(vars = group_cols)),
     bands = bands,
     weighting = "biweight",
     power = 2,
     neighbors = "radius",
-    search = "boost",
     surface = 'raw',
     normalize = TRUE,
     scope = "both",

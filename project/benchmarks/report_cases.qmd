@@ -1,0 +1,88 @@
+---
+title: "Shared-case Benchmark"
+params:
+  run: ""
+format:
+  html:
+    embed-resources: true
+    toc: true
+execute:
+  echo: false
+  message: false
+---
+
+```{r}
+#| label: setup
+library(ggplot2)
+source_dir <- dirname(normalizePath(knitr::current_input(dir = TRUE)))
+benchmark_dir <- source_dir
+while (basename(benchmark_dir) != "benchmarks") {
+  parent <- dirname(benchmark_dir)
+  if (parent == benchmark_dir) stop("Render this report from the benchmark suite")
+  benchmark_dir <- parent
+}
+if (!is.character(params$run) || length(params$run) != 1L || !nzchar(params$run))
+  stop("Supply -P run:RUN_ID from inventory.csv")
+run_dir <- normalizePath(file.path(benchmark_dir, "runs", params$run), mustWork = TRUE)
+run <- readRDS(file.path(run_dir, "benchmark.Rds"))
+if (run$status != "complete") stop("Select a completed run")
+stopifnot(run$metadata$benchmark == "bench_cases")
+summary <- run$summary
+report_source <- file.path(source_dir, "report_cases.qmd")
+report_copy <- file.path(run_dir, "report_cases.qmd")
+if (normalizePath(report_source) != normalizePath(report_copy) &&
+    !file.copy(report_source, report_copy, overwrite = TRUE))
+  stop("Could not snapshot report")
+```
+
+## Run
+
+**`r run$metadata$run`**
+
+`r run$metadata$note`
+
+```{r}
+knitr::kable(data.frame(
+  Item = c("Runner", "Package", "Source commit", "Timing start (UTC)"),
+  Value = c(run$metadata$script, run$metadata$package_version, run$metadata$commit,
+    format(run$metadata$started, tz = "UTC", usetz = TRUE))))
+```
+
+## Timings
+
+Each point is the median elapsed time for one timed configuration. Data
+generation and scientific-result checks take place before timing. Calls include
+their input preparation and retain garbage-collection time.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 6
+summary$scenario <- interaction(summary$neighbors, summary$search, sep = " / ")
+ggplot(summary, aes(N, median_ms, colour = method, shape = method)) +
+  geom_point(size = 2.5) +
+  facet_wrap(~scenario, scales = "free_y") +
+  scale_y_log10() +
+  labs(x = "Unique points", y = "Elapsed time (ms; log scale)",
+    colour = "Method", shape = "Method") +
+  theme_minimal() + theme(legend.position = "bottom")
+```
+
+```{r}
+knitr::kable(run$summary, digits = 3, row.names = FALSE)
+```
+
+## Settings
+
+```{r}
+str(run$settings)
+```
+
+## Provenance
+
+`benchmark.Rds` contains timing summaries, individual samples, settings, and
+build/session metadata. The runner and shared support file used for the run are
+stored alongside it. Report rendering preserves the benchmark RDS.
+
+```{r}
+run$metadata$session
+```

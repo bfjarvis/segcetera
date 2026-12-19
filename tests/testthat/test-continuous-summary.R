@@ -4,7 +4,7 @@ summary_fixture <- function() {
 }
 
 summary_run <- function(d, summary = NULL, ...) {
-  seg_measure(d, list(income = seg_continuous(vars = c("a", "b", "c", "d"),
+  seg(d, list(income = seg_continuous(vars = c("a", "b", "c", "d"),
     scores = c(10, 20, 30, 40), summary = summary)), coords = c("x", "y"),
     bands = 0, weighting = "unweighted", output = "full", ...)
 }
@@ -95,7 +95,7 @@ test_that("interval allocation retains requested groups and is auditable", {
                   c = c(30, 40), d = c(10, 0))
   vars <- list(income = seg_continuous(vars = c("a", "b", "c", "d"),
     representation = "intervals", summary = list(type = "quantiles", probs = c(.25, .5, .75))))
-  expect_warning(result <- seg_measure(d, vars, coords = c("x", "y"), bands = c(0, 2),
+  expect_warning(result <- seg(d, vars, coords = c("x", "y"), bands = c(0, 2),
                                  output = "full"), "Interval summary interpolation")
   definition <- result$analyses$income$definition$summary
   expect_equal(definition$requested_probs, c(.25, .5, .75))
@@ -107,14 +107,14 @@ test_that("interval allocation retains requested groups and is auditable", {
   expect_equal(colSums(definition$groups$allocation * c(.1, .1, .7, .1)),
                rep(.25, 4), ignore_attr = TRUE)
   expect_equal(ncol(result$analyses$income$env[[1]]), 3L)
-  expect_error(seg_measure(d, list(income = seg_continuous(vars = c("a", "b"),
+  expect_error(seg(d, list(income = seg_continuous(vars = c("a", "b"),
     representation = "intervals", summary = list(cuts = 20))),
     coords = c("x", "y"), bands = 0), "require exact")
 })
 
 test_that("percentile labels follow achieved weighted boundaries with ties", {
   d <- data.frame(x = 1:4, y = 0, income = c(1, 1, 2, 3), w = c(1, 2, 1, 4))
-  run <- function(summary) seg_measure(d, list(income = seg_continuous(
+  run <- function(summary) seg(d, list(income = seg_continuous(
     vars = "income", weights = "w", summary = summary)), coords = c("x", "y"),
     bands = 0, keep_contributions = TRUE, output = "full")
   shares <- run(list(probs = c(.25, .5, .75)))
@@ -138,7 +138,7 @@ test_that("percentile labels follow achieved weighted boundaries with ties", {
 
 test_that("single interval summaries explicitly use the rank interpolation model", {
   d <- data.frame(x = 0:1, y = 0, a = c(2, 4), b = 0)
-  run <- function(summary) seg_measure(d, list(income = seg_continuous(
+  run <- function(summary) seg(d, list(income = seg_continuous(
     vars = c("a", "b"), representation = "intervals", summary = summary)),
     coords = c("x", "y"), bands = 0, output = "full")
   expect_warning(ranks <- run(list(type = "quantiles", probs = c(.25, .5, .75))), "Interval summary interpolation")
@@ -157,7 +157,7 @@ test_that("open upper categories apportion deciles and report neighborhood diagn
   d <- data.frame(x = c(0, 10), y = 0, bottom = c(70, 100), top = c(30, 0))
   spec <- seg_continuous(vars = c("bottom", "top"), representation = "intervals",
     summary = list(probs = seq(.1, .9, .1)))
-  expect_warning(result <- seg_measure(d, list(income = spec), coords = c("x", "y"),
+  expect_warning(result <- seg(d, list(income = spec), coords = c("x", "y"),
     bands = c(0, 20), weighting = "unweighted", output = "full"),
     "Interval summary interpolation")
   analysis <- result$analyses$income
@@ -177,7 +177,7 @@ test_that("open upper categories apportion deciles and report neighborhood diagn
   expect_false("interpolated_share" %in% names(mapped))
   aligned <- seg_continuous(vars = c("bottom", "top"), representation = "intervals",
     summary = list(probs = .85))
-  expect_no_warning(unsplit <- seg_measure(d, list(income = aligned), coords = c("x", "y"),
+  expect_no_warning(unsplit <- seg(d, list(income = aligned), coords = c("x", "y"),
     bands = c(0, 20), weighting = "unweighted", output = "full"))
   expect_true(all(unsplit$analyses$income$interpolation[[1]][, 3] == 0))
   for (measure in c("h", "r", "d", "s")) {
@@ -185,7 +185,7 @@ test_that("open upper categories apportion deciles and report neighborhood diagn
                  unsplit$analyses$income$indices$overall[[measure]])
   }
   expect_equal(analysis$normalizers, unsplit$analyses$income$normalizers)
-  expect_warning(compact <- seg_measure(d, list(income = spec), coords = c("x", "y"),
+  expect_warning(compact <- seg(d, list(income = spec), coords = c("x", "y"),
     bands = 0, weighting = "unweighted"), "Interval summary interpolation")
   expect_length(compact$analyses$income$interpolation, 0L)
   expect_null(compact$analyses$income$env)
@@ -205,7 +205,7 @@ test_that("aggregate defaults preserve input groups without proportional splitti
   d <- data.frame(x = c(0, 10), y = 0,
                   low = c(4, 0), middle = c(1, 2), high = c(0, 3), empty = 0)
   columns <- c("low", "middle", "high", "empty")
-  run <- function(spec) seg_measure(d, list(income = spec), coords = c("x", "y"),
+  run <- function(spec) seg(d, list(income = spec), coords = c("x", "y"),
     bands = c(0, 20), weighting = "unweighted", output = "full")
   expect_warning(result <- run(seg_continuous(vars = columns)), NA)
   a <- result$analyses$income
@@ -237,7 +237,7 @@ test_that("aggregate defaults preserve input groups without proportional splitti
 
 test_that("numeric microdata retain quartile grouping by default", {
   d <- data.frame(x = 1:8, y = 0, income = 1:8)
-  run <- function(summary = NULL) seg_measure(d, list(income = seg_continuous(
+  run <- function(summary = NULL) seg(d, list(income = seg_continuous(
     vars = "income", summary = summary)), coords = c("x", "y"), bands = 0)
   expect_equal(run()$analyses,
                run(list(probs = c(.25, .5, .75)))$analyses)

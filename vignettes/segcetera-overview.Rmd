@@ -26,7 +26,7 @@ The examples below continue to use the supported interface.
 The `segcetera` package measures segregation across categorical, ordinal, grouped
 continuous, and observed continuous variables using a shared spatial engine.
 Information theory, dissimilarity, relative diversity, root-family, and
-exposure/isolation measures are available through `seg_measure()`.
+exposure/isolation measures are available through `seg()`.
 
 This vignette demonstrates the current package interface using the bundled
 `seg_data` example data.
@@ -65,7 +65,7 @@ With two categories, its dissimilarity index reduces to the familiar binary
 formulation. The first hypothetical pattern is completely segregated.
 
 ```{r dissimilarity}
-d_a <- seg_measure(
+d_a <- seg(
   coords,
   variables,
   data = pattern_a,
@@ -85,7 +85,7 @@ patterns <- setNames(
   }),
   LETTERS[1:8]
 )
-as.data.frame(seg_measure(
+as.data.frame(seg(
   coords,
   patterns,
   data = seg_data,
@@ -107,18 +107,18 @@ points <- seg_pattern(N = 200, cycles = 2, noise.agents = 0.2)
 
 plot(points$x, points$y, col = as.integer(points$group), asp = 1,
      xlab = "x", ylab = "y")
-as.data.frame(seg_measure(
+as.data.frame(seg(
   points, list(group = seg_categorical("group")), coords = c("x", "y"),
   bands = c(0.05, 0.2), measures = "information", scope = "overall"
 ))
 ```
 
 The Reardon and O'Sullivan measures are based on local environments. Use
-`seg_measure(output = "localenv")` to calculate the local population composition
+`seg(output = "localenv")` to calculate the local population composition
 around each point.
 
 ```{r local-environment}
-env_a <- seg_measure(
+env_a <- seg(
   coords,
   variables = variables,
   data = pattern_a,
@@ -135,7 +135,7 @@ receive equal weight. In that case every local environment equals the overall
 group shares.
 
 ```{r local-environment-equal-weight}
-env_equal <- seg_measure(
+env_equal <- seg(
   coords,
   variables = variables,
   data = pattern_a,
@@ -150,21 +150,21 @@ colSums(pattern_a) / sum(as.matrix(pattern_a))
 
 # Reardon and O'Sullivan Measures
 
-Use `seg_measure()` to calculate spatial segregation indices directly from
+Use `seg()` to calculate spatial segregation indices directly from
 coordinates and population data.
 
 ```{r segcetera-localenv}
-spatial_a <- seg_measure(coords, variables = variables, data = pattern_a, bands = 2)
+spatial_a <- seg(coords, variables = variables, data = pattern_a, bands = 2)
 
 as.data.frame(spatial_a)
 ```
 
-Use `seg_measure()` as a wrapper when you want to start from coordinates and
+Use `seg()` as a wrapper when you want to start from coordinates and
 population data. The package uses the shared C++ engine for
 the index calculations.
 
 ```{r segcetera}
-spatial_a_2 <- seg_measure(coords, variables = variables, data = pattern_a, bands = 2)
+spatial_a_2 <- seg(coords, variables = variables, data = pattern_a, bands = 2)
 
 as.data.frame(spatial_a_2)
 ```
@@ -172,7 +172,7 @@ as.data.frame(spatial_a_2)
 You can request a subset of measures with `measures`.
 
 ```{r selected-measures}
-selected <- seg_measure(
+selected <- seg(
   coords,
   variables = variables,
   data = pattern_a,
@@ -185,7 +185,7 @@ as.data.frame(selected)
 
 # Working with sf Objects
 
-`seg_measure()` also accepts `sf` objects. The next example builds a 10 by 10
+`seg()` also accepts `sf` objects. The next example builds a 10 by 10
 polygon grid and attaches `seg_data` to it.
 
 ```{r sf-grid}
@@ -204,7 +204,7 @@ If `data` is omitted, `segcetera` uses the non-geometry columns attached to the 
 object.
 
 ```{r sf-input}
-env_sf <- seg_measure(
+env_sf <- seg(
   grid_sf[, c("A1", "A2")],
   variables = variables,
   bands = 2,
@@ -215,13 +215,13 @@ head(env_sf$analyses$groups$env[[1]])
 
 # Population Surfaces
 
-The `seg_measure()` wrapper can compute segregation measures after constructing a
+The `seg()` wrapper can compute segregation measures after constructing a
 population surface. The default `surface = "raw"` uses the observed input
 support directly. `surface = "grid"` redistributes polygon population values
 over a square grid before local environments are calculated.
 
 ```{r grid-surface}
-seg_measure(
+seg(
   grid_sf,
   variables = variables,
   data = pattern_a,

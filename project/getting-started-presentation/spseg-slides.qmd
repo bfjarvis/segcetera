@@ -378,7 +378,7 @@ people and joint trait distribution appear in every residential pattern.
 ```{r}
 #| label: syntax-1
 #| eval: FALSE
-seg_measure(
+seg(
   x,
   variables,
   coords = NULL,
@@ -427,7 +427,7 @@ distribution independently of these reporting groups.
 ```{r}
 #| label: syntax-3
 #| results: hide
-result <- seg_measure(
+result <- seg(
   patterns[[1]],
   coords = c("x", "y"),
   variables = micro_variables,
@@ -732,7 +732,7 @@ The same allocation fractions apply to focal and target population weights.
 ```{r}
 #| label: syntax-7
 #| results: hide
-nonspatial <- seg_measure(
+nonspatial <- seg(
   voronoi_counts,
   variables = count_variables,
   bands = 0,
@@ -740,7 +740,7 @@ nonspatial <- seg_measure(
   weighting = "unweighted"
 )
 
-result_polygons <- seg_measure(
+result_polygons <- seg(
   voronoi_counts,
   variables = count_variables,
   bands = seq(0, 1000, 100),
@@ -763,7 +763,7 @@ vignette's biweight raw call, including its band-zero result.
 ```{r}
 #| label: population-surfaces
 #| results: hide
-result_grid <- seg_measure(
+result_grid <- seg(
   voronoi_counts,
   variables = count_variables,
   bands = seq(0, 1000, 100),
@@ -774,7 +774,7 @@ result_grid <- seg_measure(
   output = "full",
   surface_geometry = "polygons"
 )
-result_pycno <- seg_measure(
+result_pycno <- seg(
   voronoi_counts,
   variables = count_variables,
   bands = seq(0, 1000, 100),
@@ -886,7 +886,7 @@ run_patterns <- function() {
   on.exit(parallel::stopCluster(cluster), add = TRUE)
   parallel::clusterCall(cluster, function(paths) .libPaths(paths), .libPaths())
   parallel::parLapply(cluster, patterns, \(x) {
-    segcetera::seg_measure(
+    segcetera::seg(
       x,
       coords = c("x", "y"),
       variables = list(group = segcetera::seg_categorical(vars = "group")),
@@ -1069,7 +1069,7 @@ can place the same edges differently. Supplied edges define hop proximity.
 ```{r}
 #| label: network-analysis
 #| results: hide
-network_result <- seg_measure(
+network_result <- seg(
   network_people,
   coords = c("x", "y"),
   variables = list(group = seg_categorical(vars = "group")),
@@ -1160,7 +1160,7 @@ stopifnot(
   nrow(network_local) == 300L
 )
 # Layout coordinates do not enter shortest-path neighborhood calculations.
-topology_only <- seg_measure(
+topology_only <- seg(
   select(network_people, node, group),
   variables = list(group = seg_categorical(vars = "group")),
   network = network,
@@ -1214,7 +1214,7 @@ microdata, candidate edges, pruning rule, components, and calculated environment
 vignette("segcetera-getting-started")
 vignette("segcetera-measure-definitions")
 vignette("segcetera-networks")
-?seg_measure
+?seg
 ```
 
 
@@ -1232,7 +1232,7 @@ than illustrative or hand-drawn data.
 ```{r}
 #| label: verify-parallel-results
 #| include: false
-sequential <- seg_measure(
+sequential <- seg(
   patterns[[1]],
   coords = c("x", "y"),
   variables = list(group = seg_categorical(vars = "group")),

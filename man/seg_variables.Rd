@@ -57,27 +57,27 @@ must be supplied in category/value order.}
 Ordered factors supply their own order. For categorical values, factor
 levels or sorted distinct values are used when this is omitted.}
 
-\item{measures}{Optional measure selection overriding [seg_measure()].}
+\item{measures}{Optional measure selection overriding [seg()].}
 
 \item{weights}{Population-weight column or numeric vector when `vars` selects
 one column. This supports survey weights and long-form aggregated counts,
 where each row records a location/category combination. Rows at the same
 location share coordinates or geometry. With multiple `vars`, the count
 columns already supply population mass and `weights` must be omitted.
-Defaults to the `population` supplied to [seg_measure()], or its inferred default.}
+Defaults to the `population` supplied to [seg()], or its inferred default.}
 
 \item{na.action}{Missing-value policy: `"fail"` or `"omit"`. Omission applies
 only to this variable, including its kNN stopping population. Other
 variables and radius bandwidths are unaffected.}
 
 \item{scope}{Optional `"overall"`, `"pairwise"`, or `"both"`, overriding
-the global scope in [seg_measure()]. `NULL` inherits the global setting.}
+the global scope in [seg()]. `NULL` inherits the global setting.}
 
 \item{output}{Optional `"indices"`, `"full"`, or `"localenv"`, overriding
 the global return mode. `NULL` inherits the global setting.}
 
 \item{keep_scores, keep_contributions}{Optional logical retention settings
-overriding [seg_measure()]. `NULL` inherits the global setting; `FALSE` explicitly
+overriding [seg()]. `NULL` inherits the global setting; `FALSE` explicitly
 disables retention for this variable. Effective settings are recorded in
 `result$analyses[[name]]$settings`.}
 
@@ -146,7 +146,7 @@ boundaries to avoid apportionment. Summary choices do not change continuous
 scalar indices.}
 }
 \value{
-A `seg_variable` specification for `seg_measure(variables = ...)`.
+A `seg_variable` specification for `seg(variables = ...)`.
 }
 \description{
 These constructors describe data columns; they do not search neighborhoods.
@@ -176,5 +176,5 @@ seg_categorical(vars = c("group_a", "group_b"),
 seg_categorical(vars = "race", weights = "population_count")
 }
 \seealso{
-[seg_measure()]
+[seg()]
 }

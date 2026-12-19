@@ -9,6 +9,7 @@
 #include "seg_neighbors.h"
 #include "seg_euclidean.h"
 #include "seg_graph.h"
+#include "seg_grid.h"
 #include "seg_scores.h"
 
 using namespace Rcpp;
@@ -37,6 +38,9 @@ struct VariableAnalysis {
   arma::mat N;
   IntegerVector code, exposure_map, flags, env_map;
   IntegerVector split_intervals;
+  // Site membership preserves exact values and high-cardinality categories.
+  IntegerVector site_offsets, site_codes;
+  NumericVector site_mass;
   NumericVector T_i, P, z, env_probs;
   int env_type, env_columns;
   bool continuous, env_mean;
@@ -87,6 +91,11 @@ struct VariableAnalysis {
     env_columns = as<int>(config["env_columns"]);
     env_mean = as<bool>(config["env_mean"]);
     split_intervals = as<IntegerVector>(config["split_intervals"]);
+    if (config.containsElementNamed("site_offsets")) {
+      site_offsets = as<IntegerVector>(config["site_offsets"]);
+      site_codes = as<IntegerVector>(config["site_codes"]);
+      site_mass = as<NumericVector>(config["site_mass"]);
+    }
     M=P.size(); n_reporting_groups=labels.size();
     for (int f = 0; f < MeasureCount; ++f) selected[f] = flags[f] != 0;
     P_reporting.assign(n_reporting_groups, 0.0);
@@ -198,6 +207,12 @@ struct VariableAnalysis {
   }
 
   double focal(int i,int g) const {
+    if (site_offsets.size()) {
+      double total=0;
+      for(int r=site_offsets[i]; r<site_offsets[i+1]; ++r)
+        if(site_codes[r]==g) total+=site_mass[r];
+      return total;
+    }
     return N.n_rows ? N(i,g) : (code[i]==g ? T_i[i] : 0);
   }
 
@@ -282,6 +297,9 @@ struct VariableAnalysis {
   void seg_add_neighbor(std::vector<double>& counts, int id, double w) const {
     if (N.n_rows) {
       for (int g = 0; g < M; ++g) counts[g] += w * N(id, g);
+    } else if (site_offsets.size()) {
+      for(int r=site_offsets[id]; r<site_offsets[id+1]; ++r)
+        counts[site_codes[r]] += w * site_mass[r];
     } else if (code[id] >= 0) counts[code[id]] += w * T_i[id];
   }
 
@@ -300,9 +318,17 @@ struct VariableAnalysis {
     if (seg_uses_sparse_distribution()) {
       sparse.reserve(c.ids.size());
       for(std::size_t a=0;a<c.ids.size();++a) {
-        int id=c.ids[a], g=code[id];
-        double w=c.weights[a]*T_i[id];
-        if(g>=0 && w>0) {sparse.push_back({g,w});local+=w;}
+        const int id=c.ids[a];
+        if (site_offsets.size()) {
+          for (int r=site_offsets[id]; r<site_offsets[id+1]; ++r) {
+            const double w=c.weights[a]*site_mass[r];
+            if(w>0) sparse.push_back({site_codes[r],w});
+          }
+        } else {
+          const int g=code[id];
+          const double w=c.weights[a]*T_i[id];
+          if(g>=0 && w>0) sparse.push_back({g,w});
+        }
       }
       std::sort(sparse.begin(),sparse.end(),[](const std::pair<int,double>& a,
                  const std::pair<int,double>& b){return a.first<b.first;});
@@ -312,6 +338,7 @@ struct VariableAnalysis {
         else sparse[end++]=item;
       }
       sparse.resize(end);
+      for(const auto& item:sparse) local+=item.second;
       if(local>0) for(auto& item:sparse) item.second/=local;
     } else {
       p.assign(M,0);
@@ -470,6 +497,9 @@ struct VariableAnalysis {
       } else for(int g=0;g<M;++g) seg_add_group_mass(local_group,g,p[g]);
       if(N.n_rows) {
         for(int g=0;g<M;++g) seg_add_group_mass(focal_group,g,N(i,g));
+      } else if(site_offsets.size()) {
+        for(int r=site_offsets[i]; r<site_offsets[i+1]; ++r)
+          seg_add_group_mass(focal_group,site_codes[r],site_mass[r]);
       } else if(code[i]>=0) seg_add_group_mass(focal_group,code[i],T_i[i]);
       // Regional group totals are prepared once; accumulate focal counts here.
       if(indices && flags[Exposure]) for(int a=0;a<n_reporting_groups;++a) if(focal_group[a]>0) {
@@ -606,7 +636,8 @@ struct VariableAnalysis {
 // [[Rcpp::export(name = ".seg_engine_cpp", rng = false)]]
 List seg_engine_cpp(NumericMatrix coords, List variables,
     NumericVector bands, double power, int weighting, bool normalize,
-    int neighbors, int search, List network)
+    int neighbors, int search, List network, Nullable<List> grid = R_NilValue,
+    bool verbose = false)
 {
   const int n=as<NumericVector>(as<List>(variables[0])["mass"]).size(), B=bands.size();
   arma::vec X(coords.begin(),coords.nrow(),false), Y(coords.begin()+coords.nrow(),coords.nrow(),false);
@@ -615,7 +646,7 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
   std::unique_ptr<EuclideanSearch> euclidean;
   std::unique_ptr<GraphSearch> graph;
   if(relational) graph.reset(new GraphSearch(network));
-  else euclidean.reset(new EuclideanSearch(X,Y,search==Indexed));
+  else if (search != Grid) euclidean.reset(new EuclideanSearch(X,Y,search==Indexed));
   const CharacterVector names=variables.names();
   std::vector<std::unique_ptr<VariableAnalysis>> models;
   for(int v=0;v<variables.size();++v) {
@@ -629,6 +660,12 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
   const bool knn = neighbors==PopulationNearest;
   const bool reuse_radius_weights = !knn && B > 1 &&
     (weighting == Unweighted || (!normalize && weighting != Inverse));
+  std::unique_ptr<GridSearch> grid_search;
+  if (search == Grid) {
+    if (grid.isNull()) stop("Grid search requires a prepared grid layout");
+    grid_search.reset(new GridSearch(List(grid.get()), X, Y, bands, power,
+      weighting, normalize, knn, reuse_radius_weights));
+  }
   std::vector<int> band_order(B);
   std::iota(band_order.begin(), band_order.end(), 0);
   if (reuse_radius_weights)
@@ -657,10 +694,13 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
     members[group].push_back(v);
   }
   int focal_searches=0;
+  int next_progress = 10;
+  int progress_at = static_cast<int>(std::ceil(n / 10.0));
   NeighborhoodWeights radius_weights;
   for(int i=0;i<n;++i) {
     if(i%256==0) checkUserInterrupt();
     const auto candidates=relational ? graph->find(i,largest,knn,eligible) :
+                         grid_search ? grid_search->find(i,largest,knn,eligible) :
                                       euclidean->find(i,largest,knn,eligible);
     ++focal_searches;
     if (knn) {
@@ -692,8 +732,10 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
       std::size_t next = 0;
       for (int b : band_order) {
         while (next < candidates.size() && candidates[next].d <= bands[b]) {
-          const auto& nb = candidates[next++];
-          const double weight = seg_weight(nb.d, 1.0, power, weighting);
+          const auto& nb = candidates[next];
+          const double weight = grid_search ? grid_search->fixed_weight(next) :
+            seg_weight(nb.d, 1.0, power, weighting);
+          ++next;
           for (std::size_t v = 0; v < dense.size(); ++v)
             models[dense[v]]->seg_add_neighbor(running_counts[v], nb.id, weight);
           if (!sparse.empty()) {
@@ -714,10 +756,19 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
         if (first != candidates.end()) nearest_positive = first->d;
       }
       for (int b : band_order) {
-        seg_radius_weights(radius_weights, candidates, bands[b], power, weighting,
-                           normalize, nearest_positive);
+        if (grid_search) grid_search->radius_weights(radius_weights, candidates, b, nearest_positive);
+        else seg_radius_weights(radius_weights, candidates, bands[b], power, weighting,
+                                normalize, nearest_positive);
         for (auto& model : models)
           model->seg_process_neighborhood(i, b, radius_weights);
+      }
+    }
+    // Every model (including every case) has now processed this location.
+    if (verbose && i + 1 >= progress_at) {
+      while (next_progress <= 100 && i + 1 >= progress_at) {
+        Rcout << "Progress: " << next_progress << "%\n";
+        next_progress += 10;
+        progress_at = static_cast<int>(std::ceil(n * (next_progress / 100.0)));
       }
     }
   }
@@ -728,8 +779,9 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
     local_environments += models[v]->local_environment_count;
   }
   out.attr("names")=variables.attr("names");
-  return List::create(_["analyses"]=out,
-    _["diagnostics"]=List::create(_["focal_searches"]=focal_searches,
+  List diagnostics = List::create(_["focal_searches"]=focal_searches,
                                    _["variables"]=variables.size(),
-                                   _["local_environments"]=local_environments));
+                                   _["local_environments"]=local_environments);
+  if (grid_search) diagnostics["grid"] = grid_search->diagnostics();
+  return List::create(_["analyses"]=out, _["diagnostics"]=diagnostics);
 }

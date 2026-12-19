@@ -27,7 +27,7 @@ or both `nrow` and `ncol`. Without either, the target cell size is
 one hundredth of the shorter bounding-box dimension.
 Set `surface_geometry` to `"points"`, `"polygons"`, or `"none"`
 (default). For pycno, `max_iter` and `converge` control iteration and
-convergence. See [seg_measure()] for surface and fallback details.}
+convergence. See [seg()] for surface and fallback details.}
 
 \item{surface_audit}{Retain source counts, geometry, cell assignments,
 and intermediate grid counts.}
@@ -43,7 +43,7 @@ A list containing grid cell centers (`coords`), a matrix of
 \description{
 Redistribute polygon counts over a regular grid, with optional
 pycnophylactic smoothing. This uses the same surface construction as
-[seg_measure()] and returns the grid without computing neighborhoods or indices.
+[seg()] and returns the grid without computing neighborhoods or indices.
 }
 \examples{
 bounds <- sf::st_bbox(c(xmin = 0, ymin = 0, xmax = 2, ymax = 1),
@@ -55,5 +55,5 @@ grid <- seg_surface(zones, c("A", "B"), nrow = 2, ncol = 4,
 sf::st_sf(as.data.frame(grid$data), geometry = grid$geometry)
 }
 \seealso{
-[seg_measure()]
+[seg()]
 }

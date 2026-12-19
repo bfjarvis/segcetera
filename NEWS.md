@@ -1,3 +1,35 @@
+# segcetera (development version)
+
+- Added computation progress in 10% increments with `verbose = TRUE`, counting
+  completed spatial locations across shared cases.
+- Renamed the main entry point to `seg()`. Backend selection is exposed through
+  `seg_choose_backend()`, with `.seg_choose_backend()` as its private counterpart.
+  The private default-band calculation is now `.seg_default_bands()`, matching
+  `seg_default_bands()`. Leading dots identify internal helpers.
+- Simplified `search = "auto"`: radius neighborhoods use brute force through
+  1,000 unique sites, then grid offsets for square/hexagonal layouts and Boost
+  otherwise. kNN uses grid offsets for square/hexagonal layouts and Boost at
+  other locations regardless of size. Public `seg_choose_backend()` exposes the same
+  heuristic; explicit backends remain available. Removed timing-table matching
+  and the `optimal` option.
+- Repeated locations now share one spatial site, neighbor search, and local
+  environment. Population-kNN includes a proportional fraction of the whole
+  focal site's distribution; exact continuous values are preserved. Retained
+  inputs include a `site` mapping to compact site-level local results.
+- Simplified internal input preparation and result assembly, consolidated table
+  binding, and resolved row weights and measure selections before splitting
+  cases. Surface construction and reporting helpers now live with their owners.
+- Added `case` to measure repeated populations on common support with shared
+  native searches. Case-specific indices, exposures, local summaries, scores,
+  and diagnostics retain their own reference distributions; extracted tables
+  identify the case. Omitted `case` preserves the ordinary result structure.
+- Default distance bands now use quantiles 0.01, 0.025, 0.05, 0.1, 0.15, 0.2,
+  0.25, 0.3, 0.4, and 0.5 of sampled positive pairwise distances.
+- Added `search = "grid"` for square and rectangular lattices, with optional
+  `grid_size` for explicit spacing. Reuses offset ordering and radius weights
+  across focal locations, supports population-based kNN and repeated locations,
+  and uses the cell dimensions of grid/pycnophylactic surfaces automatically.
+
 # segcetera 0.9-1
 
 - Updated `seg_pattern()` help for its grid and utility arguments, validated

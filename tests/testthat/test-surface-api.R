@@ -6,7 +6,7 @@ test_that("standalone grid and pycno match the surfaces used by segcetera", {
   for (surface in c("grid", "pycno")) {
     prepared <- seg_surface(zones, c("B", "A"), surface,
       nrow = 2, ncol = 4, surface_geometry = "polygons", surface_audit = TRUE)
-    result <- seg_measure(zones, list(group = seg_categorical(c("B", "A"))),
+    result <- seg(zones, list(group = seg_categorical(c("B", "A"))),
       surface = surface, bands = 0, output = "full", nrow = 2, ncol = 4,
       surface_geometry = "polygons", surface_audit = TRUE)
     expect_identical(colnames(prepared$data), c("B", "A"))
