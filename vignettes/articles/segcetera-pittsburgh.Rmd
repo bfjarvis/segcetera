@@ -1,0 +1,157 @@
+---
+title: "segcetera + tidycensus: Racial segregation in Pittsburgh"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{segcetera + tidycensus: Racial segregation in Pittsburgh}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+# Offline builds display the table and maps from the 2000 Census run.
+download <- identical(Sys.getenv("SEG_RUN_EXTERNAL_VIGNETTES"), "true")
+knitr::opts_chunk$set(
+  collapse = TRUE, comment = "#>", fig.width = 8, fig.height = 6,
+  eval = download
+)
+```
+
+# Introduction
+
+How much of the racial segregation we observe in Pittsburgh at a scale of 500 m is still apparent at 4 km? In Figures 8 and 9 of [Reardon et al. (2008)](https://doi.org/10.1353/dem.0.0019), we can get a sense of this by comparing maps of the percentage of Black residents in local environments of these two sizes.
+
+Here we'll make a similar comparison using 2000 Census blocks. We'll calculate segregation for four groups together and for each of the six pairs of groups. That gives us Black-White segregation as a matter of course.
+
+To follow along, install `tidycensus` and configure a [Census API key](https://api.census.gov/data/key_signup.html) as `CENSUS_API_KEY`. To run the downloads and analysis when knitting the article, set `Sys.setenv(SEG_RUN_EXTERNAL_VIGNETTES = "true")` first.
+
+```{r setup, message=FALSE}
+library(segcetera)
+library(sf)
+library(tidyverse)
+library(tidycensus)
+```
+
+# Download block counts and boundaries
+
+We use the seven counties in the [2003 definition of the Pittsburgh metropolitan area](https://obamawhitehouse.archives.gov/sites/default/files/omb/assets/omb/bulletins/b03-04_attach.pdf#page=43): Allegheny, Armstrong, Beaver, Butler, Fayette, Washington and Westmoreland. We can get both the population counts and the geometries for the blocks in each county in a single call to `get_decennial()`.
+
+```{r read-blocks, message=FALSE}
+counties <- c("003", "005", "007", "019", "051", "125", "129")
+
+get_blocks <- function(county) {
+  get_decennial(
+    geography = "block", year = 2000, sumfile = "sf1",
+    state = "PA", county = county, geometry = TRUE, output = "wide",
+    variables = c(
+      White = "P004005", Black = "P004006", Asian = "P004008",
+      NHPI = "P004009", Hispanic = "P004002"
+    )
+  )
+}
+
+pittsburgh <- lapply(counties, get_blocks) |>
+  bind_rows() |>
+  mutate(Asian = Asian + NHPI) |>
+  select(GEOID, White, Black, Asian, Hispanic) |>
+  st_transform(26917)
+
+stopifnot(!anyDuplicated(pittsburgh$GEOID))
+```
+
+[Table P004](https://api.census.gov/data/2000/dec/sf1/groups/P004.html) gives us counts of Hispanic residents of any race and separate race counts for non-Hispanic residents. Here we include Native Hawaiian and Other Pacific Islander residents in the Asian category. All shares below refer to the population in these four groups. We use UTM zone 17N so the distances are in meters.
+
+# Measuring segregation
+
+We'll use the same four bandwidths as Reardon and colleagues and a biweight kernel with power 2. Here we use block centroids in place of the smoothed population grid in the paper. We can compare the patterns at different scales, though the index values will differ from those in the paper.
+
+```{r local-environments}
+group_cols <- c("White", "Black", "Asian", "Hispanic")
+
+result <- seg(
+  pittsburgh,
+  variables = list(race = seg_categorical(vars = group_cols)),
+  bands = c(500, 1000, 2000, 4000),
+  neighbors = "radius",
+  kernel = "biweight",
+  power = 2,
+  scope = "both",
+  measures = "information",
+  output = "full"
+)
+```
+
+We can get the four-group and pairwise information theory indices from the same result. Dividing the value at 4,000 m by the value at 500 m gives us the macro/micro segregation ratio. The closer the ratio is to 1, the less segregation changes between the two scales.
+
+```{r multiband-indices}
+indices <- as.data.frame(result, what = "indices")
+pairs <- as.data.frame(result, what = "pairwise")
+
+bind_rows(
+  indices |> mutate(comparison = "All four groups"),
+  pairs |> mutate(comparison = paste(group_a, group_b, sep = "-"))
+) |>
+  select(comparison, band, value) |>
+  pivot_wider(names_from = band, values_from = value, names_prefix = "H_") |>
+  mutate(ratio = H_4000 / H_500)
+```
+
+```{r saved-indices, echo=FALSE, eval=!download}
+knitr::kable(read.csv("pittsburgh-indices.csv"))
+```
+
+For the four groups together, the information theory index falls from about 0.42 at 500 m to 0.21 at 4 km. We see much the same proportional decline for Black and White residents, from 0.51 to 0.26. But compare this with the result for White and Hispanic residents. At 4 km, less than a fifth of the segregation we observe at 500 m remains.
+
+# Mapping local environments
+
+We'll use all seven counties in the calculations and zoom in on Allegheny County (GEOIDs beginning with 42003) for the maps. Each block takes on the composition of its local environment. We use the same color scale throughout so we can compare across groups and bandwidths.
+
+```{r local-share-map, fig.height=9}
+local_maps <- st_as_sf(result, bands = c(500, 4000)) |>
+  filter(
+    startsWith(pittsburgh$GEOID[location], "42003")
+  )
+
+ggplot(local_maps) +
+  geom_sf(aes(fill = value, color = value), linewidth = 0.1) +
+  facet_grid(category ~ band, labeller = labeller(band = function(x) paste(x, "m"))) +
+  scale_fill_viridis_c(
+    aesthetics = c("fill", "colour"),
+    transform = "sqrt",
+    breaks = c(0, 0.01, 0.05, 0.1, 0.25, 0.5, 1),
+    limits = c(0, 1),
+    labels = function(x) paste0(round(100 * x), "%"),
+    na.value = "grey90"
+  ) +
+  labs(fill = "Local share") +
+  theme_void()
+```
+
+```{r saved-local-share-map, echo=FALSE, eval=!download}
+knitr::include_graphics("figures/pittsburgh-local-share-map.png")
+```
+
+The Black and White panels show shares among all four groups. To map the Black share among Black and White residents alone, we can divide the local Black share by the sum of the two shares. This is the population comparison used for the Black-White pairwise index.
+
+```{r black-white-map, fig.height=4}
+local_maps |>
+  filter(category %in% c("Black", "White")) |>
+  group_by(location, band) |>
+  mutate(black_share = value / sum(value)) |>
+  ungroup() |>
+  filter(category == "Black") |>
+  ggplot() +
+  geom_sf(aes(fill = black_share, color = black_share), linewidth = 0.1) +
+  facet_wrap(~band, labeller = as_labeller(function(x) paste(x, "m"))) +
+  scale_fill_gradient(
+    aesthetics = c("fill", "colour"),
+    low = "white", high = "black", limits = c(0, 1),
+    labels = function(x) paste0(round(100 * x), "%"),
+    na.value = "grey80"
+  ) +
+  labs(fill = "Black share") +
+  theme_void()
+```
+
+```{r saved-black-white-map, echo=FALSE, eval=!download}
+knitr::include_graphics("figures/pittsburgh-black-white-map.png")
+```

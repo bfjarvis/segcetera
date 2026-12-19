@@ -1,8 +1,8 @@
 ---
-title: "`segcetera`: An Overview"
+title: "Simulating and measuring segregation"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{`segcetera`: An Overview}
+  %\VignetteIndexEntry{Simulating and measuring segregation}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---

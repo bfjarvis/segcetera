@@ -1,8 +1,8 @@
 ---
-title: "Empirical Example: Auckland"
+title: "Getting started with segcetera: Residential segregation in Auckland"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Empirical Example: Auckland}
+  %\VignetteIndexEntry{Getting started with segcetera: Residential segregation in Auckland}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -18,6 +18,8 @@ knitr::opts_chunk$set(
 
 # Introduction
 
+How segregated were Korean residents from other residents of Auckland in 2006? And how much does the answer depend on how we define a neighborhood?
+
 This vignette uses area-unit data for Auckland, New Zealand, from the [example files in the original `seg` repository](https://github.com/syunhong/seg/tree/d01d6c6126851ff99e415549f547cd2fea1e9973/test_data). The files are included with `segcetera` so the examples can be run offline.
 
 ```{r setup}
@@ -28,33 +30,15 @@ library(ggplot2)
 
 # Load the Auckland Data
 
-Files in `inst/extdata` are installed with the package. Use `system.file()` to
-find them.
-
-```{r data-paths}
-auck_dir <- system.file("extdata", "auck", package = "segcetera")
-
-if (auck_dir == "") {
-  auck_dir <- file.path("..", "inst", "extdata", "auck")
-}
-
-auck_shp <- file.path(auck_dir, "auck.shp")
-auck_pop <- file.path(auck_dir, "auck_pop.csv")
-
-file.exists(auck_shp)
-file.exists(auck_pop)
-```
-
-Read the shapefile with `sf`. The shapefile contains counts for Korean
-residents and total population in 1991, 1996, 2001, and 2006.
+We can use `system.file()` to find the shapefile installed with the package and read it with `sf`. The shapefile contains counts for Korean residents and total population in 1991, 1996, 2001, and 2006.
 
 ```{r read-data}
+auck_shp <- system.file("extdata", "auck", "auck.shp", package = "segcetera")
 auck <- sf::st_read(auck_shp, quiet = TRUE)
-pop <- read.csv(auck_pop)
 
 nrow(auck)
 names(auck)
-head(pop[, c("au_no", "au_name", "kr06", "pop06")])
+head(st_drop_geometry(auck)[, c("AU_NO", "AU_NAME", "KR06", "POP06")])
 ```
 
 For the examples below, define two mutually exclusive groups: Korean residents
@@ -75,149 +59,106 @@ unit.
 
 ```{r raw-map}
 ggplot(auck) +
-  geom_sf(aes(fill = korean_share + 0.0001), color = NA) +
+  geom_sf(aes(fill = korean_share), color = NA) +
   scale_fill_viridis_c(
     labels = function(x) paste0(round(100 * x, 1), "%"),
-    transform = "log10"
+    transform = "sqrt"
   ) +
   labs(fill = "Korean share") +
   theme_minimal()
 ```
 
 
-# Calculate segregation indices and local environments
+# Conventional segregation
 
-`seg()` produces both local environment data for specified bands as well as segregation indices based on those local environments. You can return the environments, the indices, or both. Here we specify `output='full'` to get both the indices and the local environments back. We'll deal with the local environments in the next section. `neighbors='radius'` is a default, rather than `'knn'`, but it's helpful to be explicit here.
+Let's start by treating each area unit as a neighborhood. All we need here are the counts for the two groups. We can drop the geometry and tell `seg()` which columns contain those counts.
 
+```{r conventional}
+variables <- c("Korean", "Non_Korean")
+counts <- st_drop_geometry(auck)
 
-## Raw grid
+auck_units <- seg(counts, variables = variables)
+as.data.frame(auck_units, what = "indices")
+```
 
-We can use the raw polygons to calculate segregation statistics and local environments directly:
+The index of dissimilarity is about 0.496. In other words, about half of the Korean population would have to move between area units to be distributed in the same way as the non-Korean population, holding the latter distribution fixed.
+
+## What if the data are in long form?
+
+We might instead have two rows per area unit, one for each group. We can put our data in this form to see how this works.
+
+```{r unit-counts}
+long_counts <- counts |>
+  tidyr::pivot_longer(
+    cols = dplyr::all_of(variables),
+    names_to = "group",
+    values_to = "n"
+  ) |>
+  dplyr::select(AU_NO, group, n)
+
+head(long_counts)
+```
+
+Now we use `unit` to identify the area unit and `weight` to specify the number of people each row represents. We get the same indices.
+
+```{r long-form}
+seg(long_counts, variables = "group", unit = "AU_NO", weight = "n") |>
+  as.data.frame(what = "indices")
+```
+
+# Spatial segregation
+
+What if we want to include people living in nearby area units in our definition of a neighborhood? We can use the original polygons and specify a series of bandwidths. Distances are measured between area-unit centroids, in meters for these data.
 
 ```{r first-run}
-variables <- list(ethnicity = seg_categorical(vars = c("Korean", "Non_Korean")))
-auck_poly_spseg <- seg(
-  auck[, c("Korean", "Non_Korean")],
+bands <- c(0, 1000, 2000, 5000)
+
+auck_poly_seg <- seg(
+  auck,
   variables = variables,
-  bands = c(1, 2000, 5000),
+  bands = bands,
   neighbors = "radius",
   output = "full"
 )
 ```
 
-And we can get the indices and local environments into a `data.frame` and a spatial data frame as follows:
+Here we specify `output = "full"` to get both the indices and the local environments back. Let's take a look at the indices first.
 
-```{r}
-(auck_poly_ind <- as.data.frame(auck_poly_spseg, what = "indices"))
+```{r polygon-indices}
+(auck_poly_ind <- as.data.frame(auck_poly_seg, what = "indices"))
+```
 
-auck_poly_env <- sf::st_as_sf(auck_poly_spseg) |>
+At a bandwidth of zero we recover the conventional indices we calculated above. At 1 km, dissimilarity is still about 0.492. By 5 km, it has fallen to about 0.371.
+
+## Mapping local environments
+
+We can get the local environments back as an `sf` object. We have one observation per area unit, group and bandwidth. Here we'll just keep the shares for Korean residents.
+
+```{r polygon-environments}
+auck_poly_env <- st_as_sf(auck_poly_seg) |>
   dplyr::filter(category == "Korean") |>
   dplyr::mutate(Korean_Share = value)
-```
 
-## Population Surfaces
-
-The default for polygons is to use `surface="raw"`. But for these data, it is sometimes useful to first redistribute the counts to a grid. The `surface="grid"` option spreads the population in each polygon evenly over square-grid points before the local environments are calculated. Specifying `surface_geomgetry = 'polygons'` means the treating the geometry for the resulting local envirnments as polygons, rather than points.
-
-```{r grid-surface}
-auck_grid_spseg <- seg(
-  auck[, c("Korean", "Non_Korean")],
-  variables = variables,
-  surface = "grid",
-  surface_geometry = 'polygons',
-  cellsize = 200,
-  bands = c(1, 2000, 5000),
-  output = "full"
-)
-```
-
-The same `seg()` call also produces segregation indices and local environments from the grid-based population surface.
-
-```{r grid-surface-indices}
-(auck_grid_ind <- as.data.frame(auck_grid_spseg, what = "indices"))
-
-auck_grid_env <- sf::st_as_sf(auck_grid_spseg) |>
-  dplyr::filter(category == "Korean") |>
-  dplyr::mutate(Korean_Share = value)
-```
-
-The `surface="pycno"` option also constructs a grid, then applies group-wise pycnophylactic interpolation. Each group is smoothed separately, then rescaled within each area unit after every iteration so the known group totals are preserved.
-
-```{r pycno-surface}
-auck_pycno_spseg <- seg(
-  auck[, c("Korean", "Non_Korean")],
-  variables = variables,
-  surface = "pycno",
-  surface_geometry = 'polygons',
-  celldim = 200,
-  bands = c(1, 2000, 5000),
-  output = "full"
-)
-```
-
-The segregation indices and local environments can be extracted in the same way.
-
-```{r pycno-surface-indices}
-(auck_pycno_ind <- as.data.frame(auck_pycno_spseg, what = "indices"))
-
-auck_pycno_env <- sf::st_as_sf(auck_pycno_spseg) |>
-  dplyr::filter(category == "Korean") |>
-  dplyr::mutate(Korean_Share = value)
-```
-
-We can view all of the local environments based on the two approaches
-
-```{r pycno-surface-localenv}
-auck_poly_env$surface <- 'polygon'
-auck_grid_env$surface <- 'grid'
-auck_pycno_env$surface <- 'pycnophylactic'
-auck_env <- rbind(auck_poly_env, auck_grid_env, auck_pycno_env)
-
-auck_env |>
-  ggplot(aes(
-    geometry = geometry,
-    fill = Korean_Share + 0.001,
-    color = Korean_Share + 0.001
-  )) +
-  geom_sf(color = NA, linewidth = 0) +
+ggplot(auck_poly_env) +
+  geom_sf(aes(fill = Korean_Share), color = NA) +
   scale_fill_viridis_c(
     labels = function(x) paste0(round(100 * x, 1), "%"),
-    na.value = "grey90",
-    transform = "log"
+    transform = "sqrt"
   ) +
-  scale_colour_viridis_c(guide = "none") +
-  facet_grid(rows = vars(surface), cols = vars(band), switch = "y") +
-  labs(fill = "local share") +
+  facet_wrap(~band, labeller = as_labeller(function(x) paste(x, "m"))) +
+  labs(fill = "Korean share") +
   theme_void()
-```
-
-And we can plot the segregation indices across bandwidths for all three approaches
-
-```{r}
-auck_poly_ind$surface <- 'polygon'
-auck_grid_ind$surface <- 'grid'
-auck_pycno_ind$surface <- 'pycnophylactic'
-auck_ind <- rbind(auck_poly_ind, auck_grid_ind, auck_pycno_ind)
-
-ggplot(auck_ind, aes(x = band, y = value, color = surface)) +
-  geom_line() +
-  theme_minimal() +
-  facet_wrap(~measure, nrow = 1) +
-  theme(aspect.ratio = 1)
 ```
 
 # Bandwidth Sensitivity
 
-Spatial segregation measures can change with the geographic scale used to
-construct local environments. When we calculated the segregation measures, we already specified only three bandwidths. We could use more bandwidths, here just using the original polygons.
+So far we've picked just a few bandwidths. We could use more bandwidths to get a better sense of how quickly segregation declines with distance. Here we'll stick with the original polygons.
 
-```{r}
-powers <- 3:5
-incr <- seq(0.2, 1, by = 0.1)
-bws <- c(1, 1000, 1500, seq(2000, 20000, by = 1000))
+```{r bandwidths}
+bws <- seq(0, 20000, by = 500)
 
-auck_spseg_bw <- seg(
-  auck[, c("Korean", "Non_Korean")],
+auck_seg_bw <- seg(
+  auck,
   variables = variables,
   bands = bws,
   surface = 'raw',
@@ -225,7 +166,7 @@ auck_spseg_bw <- seg(
   power = 3,
   neighbors = "radius",
   measures = "all",
-  output = "full"
+  output = "indices"
 )
 ```
 
@@ -233,7 +174,7 @@ We can extract the corresponding segregation measures using `as.data.frame()` wi
 
 ```{r bandwidth-sequence}
 head(
-  auck_ind_bw <- as.data.frame(auck_spseg_bw, what = "indices")
+  auck_ind_bw <- as.data.frame(auck_seg_bw, what = "indices")
 )
 ```
 
@@ -250,17 +191,17 @@ auck_ind_bw |>
   theme(aspect.ratio = 1)
 ```
 
-The default uses biweights. We can also try the uniform approach:
+With the default biweight kernel, nearby area units count more heavily than those further away. What happens if we give all residents within the radius the same weight? We can do this by specifying `kernel = 'uniform'`.
 
 ```{r bandwidth-curve-unweighted}
 seg(
-  auck[, c("Korean", "Non_Korean")],
+  auck,
   variables = variables,
   bands = bws,
   kernel = 'uniform',
   neighbors = "radius",
   measures = "all",
-  output = "full"
+  output = "indices"
 ) |>
   as.data.frame(what = 'indices') |>
   ggplot(aes(x = band, y = value)) +
@@ -273,10 +214,10 @@ seg(
 ```
 
 
-The exposure/isolation values are a bit more complicated, but can be returned in long form using the `what='exposure'` option in `as.data.frame()`.
+We can also look at these results from the perspective of the residents themselves. For example, what percentage of the residents in the average Korean resident's neighborhood are Korean? We can get the exposure/isolation values in long form using the `what='exposure'` option in `as.data.frame()`.
 
 ```{r exposure-curve}
-head(auck_poly_exp <- as.data.frame(auck_spseg_bw, what = "exposure"))
+head(auck_poly_exp <- as.data.frame(auck_seg_bw, what = "exposure"))
 
 auck_poly_exp |>
   ggplot(aes(x = band, y = value, color = reference)) +
@@ -298,4 +239,92 @@ auck_poly_exp |>
   theme_minimal()
 ```
 
+# Population surfaces
+
+The default for polygons is to use `surface = "raw"`. But for these data, it is sometimes useful to first redistribute the counts to a grid. The `surface = "grid"` option spreads the population in each polygon evenly over the grid points it contains. Here we use 200 m squares. Specifying `surface_geometry = "polygons"` gives us the squares for mapping.
+
+```{r grid-surface}
+auck_grid_seg <- seg(
+  auck,
+  variables = variables,
+  surface = "grid",
+  surface_geometry = 'polygons',
+  cellsize = 200,
+  bands = bands,
+  output = "full"
+)
 ```
+
+The same `seg()` call also produces segregation indices and local environments from the grid-based population surface.
+
+```{r grid-surface-indices}
+(auck_grid_ind <- as.data.frame(auck_grid_seg, what = "indices"))
+
+auck_grid_env <- sf::st_as_sf(auck_grid_seg) |>
+  dplyr::filter(category == "Korean") |>
+  dplyr::mutate(Korean_Share = value)
+```
+
+The `surface="pycno"` option also constructs a grid, then applies group-wise pycnophylactic interpolation. Each group is smoothed separately, then rescaled after each iteration to preserve group counts within each grid assignment zone. If an area unit contains no grid point, its population is added to a nearby cell before smoothing.
+
+```{r pycno-surface}
+auck_pycno_seg <- seg(
+  auck,
+  variables = variables,
+  surface = "pycno",
+  surface_geometry = 'polygons',
+  cellsize = 200,
+  bands = bands,
+  output = "full"
+)
+```
+
+The segregation indices and local environments can be extracted in the same way.
+
+```{r pycno-surface-indices}
+(auck_pycno_ind <- as.data.frame(auck_pycno_seg, what = "indices"))
+
+auck_pycno_env <- sf::st_as_sf(auck_pycno_seg) |>
+  dplyr::filter(category == "Korean") |>
+  dplyr::mutate(Korean_Share = value)
+```
+
+We can now compare the three approaches. At bandwidth zero, we see the composition of the area units or grid cells themselves.
+
+```{r pycno-surface-localenv}
+auck_poly_env$surface <- 'polygon'
+auck_grid_env$surface <- 'grid'
+auck_pycno_env$surface <- 'pycnophylactic'
+auck_env <- rbind(auck_poly_env, auck_grid_env, auck_pycno_env)
+
+auck_env |>
+  ggplot(aes(fill = Korean_Share)) +
+  geom_sf(color = NA) +
+  scale_fill_viridis_c(
+    labels = function(x) paste0(round(100 * x, 1), "%"),
+    na.value = "grey90",
+    transform = "sqrt"
+  ) +
+  facet_grid(rows = vars(surface), cols = vars(band), switch = "y") +
+  labs(fill = "local share") +
+  theme_void()
+```
+
+And we can plot the segregation indices across bandwidths for all three approaches
+
+```{r}
+auck_poly_ind$surface <- 'polygon'
+auck_grid_ind$surface <- 'grid'
+auck_pycno_ind$surface <- 'pycnophylactic'
+auck_ind <- rbind(auck_poly_ind, auck_grid_ind, auck_pycno_ind)
+
+ggplot(auck_ind, aes(x = band, y = value, color = surface)) +
+  geom_line() +
+  theme_minimal() +
+  facet_wrap(~measure, nrow = 1) +
+  theme(aspect.ratio = 1)
+```
+
+# Further reading
+
+For more on the construction of population surfaces, see `?seg_surface`. For examples with several variables, including ordinal and continuous variables, see `vignette("segcetera-multiple-variables")`. The formulas for the measures are in `vignette("segcetera-measure-definitions")`.
