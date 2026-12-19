@@ -377,17 +377,20 @@ preparation with `sfnetworks`.
 - [GitHub Issues](https://github.com/bfjarvis/segcetera/issues): bug reports, feature
   requests, and questions about methods or workflows.
 
-segcetera builds on methods developed by Reardon and colleagues and originated as a
-fork of [seg](https://github.com/syunhong/seg) by Seong-Yun Hong and David
-O'Sullivan. Attribution for reused code, example data, and other materials is
-retained in the package.
+## Origins and acknowledgments
+
+I began `segcetera` as a fork of [`seg` 0.6-1](https://github.com/syunhong/seg/tree/d01d6c6126851ff99e415549f547cd2fea1e9973), developed by Seong-Yun Hong and David O'Sullivan. I gratefully acknowledge their work and the contributions of Changlock Choi to `seg`. Hong, O'Sullivan, and Yukio Sadahiro describe the original methods in [Implementing Spatial Segregation Measures in R](https://doi.org/10.1371/journal.pone.0113767) (2014).
+
+The hypothetical population patterns and parts of their documentation come from `seg`. The Auckland example uses unchanged copies of the [area-unit boundaries and population counts from the original `seg` repository](https://github.com/syunhong/seg/tree/d01d6c6126851ff99e415549f547cd2fea1e9973/test_data).
+
+I have since redeveloped the analytical framework, computational implementation, and user interface. I thank Guilherme Chihaya for his contributions to the documentation and build configuration of `segcetera`. I am responsible for the development and maintenance of the package.
 
 ## License
 
 segcetera is distributed under the [GNU General Public License, version 3 or
 later](https://cran.r-project.org/web/licenses/GPL-3), continuing the license of
 the original `seg` package. Third-party components retain their respective
-licenses and notices; see [third-party notices](inst/NOTICE.md) for Boost.
+licenses and notices; see [third-party notices](inst/NOTICE.md) for details.
 
 ## AI assistance disclosure
 

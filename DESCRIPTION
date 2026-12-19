@@ -1,12 +1,17 @@
 Package: segcetera
 Version: 1.0.0
+Date: 2026-12-19
 Title: Measuring Conventional, Spatial and Network Segregation
 Authors@R: c(
-    person("Seong-Yun", "Hong", email = "syhong@khu.ac.kr", role = "aut"),
-    person("David", "O'Sullivan", role = "aut"),
     person("Benjamin", "Jarvis", email = "benjaminfjarvis@gmail.com",
            role = c("aut", "cre")),
-    person("Changlock", "Choi", role = "ctb"))
+    person("Guilherme", "Chihaya", role = "ctb"),
+    person("Seong-Yun", "Hong", role = "ctb",
+           comment = "Co-author of the original seg package"),
+    person("David", "O'Sullivan", role = "ctb",
+           comment = "Co-author of the original seg package"),
+    person("Changlock", "Choi", role = "ctb",
+           comment = "Code contributor to the original seg package"))
 Depends: R (>= 4.2.0)
 Imports: Rcpp, sf, stats, terra, utils, withr
 LinkingTo: Rcpp, RcppArmadillo, BH (>= 1.84.0-0)

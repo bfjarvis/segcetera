@@ -18,7 +18,7 @@ knitr::opts_chunk$set(
 
 # Introduction
 
-This vignette uses empirical area-unit data for Auckland, New Zealand provided in the original `seg` package. The data are included as external package files so the examples can be run after the package is installed.
+This vignette uses area-unit data for Auckland, New Zealand, from the [example files in the original `seg` repository](https://github.com/syunhong/seg/tree/d01d6c6126851ff99e415549f547cd2fea1e9973/test_data). The files are included with `segcetera` so the examples can be run offline.
 
 ```{r setup}
 library(segcetera)
