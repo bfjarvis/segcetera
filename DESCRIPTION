@@ -1,7 +1,6 @@
 Package: segcetera
-Version: 0.9-1
-Date: 2026-11-25
-Title: Measuring Spatial and Network Segregation
+Version: 1.0.0
+Title: Measuring Conventional, Spatial and Network Segregation
 Authors@R: c(
     person("Seong-Yun", "Hong", email = "syhong@khu.ac.kr", role = "aut"),
     person("David", "O'Sullivan", role = "aut"),
@@ -11,12 +10,14 @@ Authors@R: c(
 Depends: R (>= 4.2.0)
 Imports: Rcpp, sf, stats, terra, utils, withr
 LinkingTo: Rcpp, RcppArmadillo, BH (>= 1.84.0-0)
-Suggests: ggplot2, knitr, dplyr, tidyr, tidyverse, nnet, parallel,
+Suggests: ggplot2, knitr, dplyr, tidyr, nnet, parallel,
         rmarkdown, roxygen2, sfnetworks, testthat (>= 3.0.0)
+Config/Needs/website: pkgdown, tidycensus, tidyverse
 Config/testthat/edition: 3
 VignetteBuilder: knitr
 Encoding: UTF-8
-Description: Measuring spatial segregation for categorical, ordinal, and
+Description: Measures segregation across organizational units, spatial
+        neighborhoods and networks for categorical, ordinal, and
         continuous variables in individual or aggregated population data,
         with exact or interval representations of continuous input.
         Calculates dissimilarity, information
@@ -31,7 +32,7 @@ Description: Measuring spatial segregation for categorical, ordinal, and
         <doi:10.1111/j.0081-1750.2004.00150.x>, and Reardon (2009)
         <doi:10.1108/S1049-2585(2009)0000017011>.
 License: GPL (>= 3)
-URL: https://github.com/bfjarvis/segcetera
+URL: https://benjaminfjarvis.com/segcetera/, https://github.com/bfjarvis/segcetera
 NeedsCompilation: yes
 LazyData: true
 Config/roxygen2/version: 8.0.0

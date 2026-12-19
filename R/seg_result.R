@@ -87,7 +87,7 @@
                                              seq_len(nrow(checked$data))) else NULL,
       geometry = if (store_input) checked$geometry else NULL,
       population = if (store_input) prepared$population else NULL,
-      crs = checked$crs, weighting = settings$weighting, power = settings$power,
+      crs = checked$crs, kernel = settings$kernel, power = settings$power,
       normalize = settings$normalize, surface = settings$surface,
       output = settings$output, keep_scores = settings$keep_scores,
       keep_contributions = settings$keep_contributions,
@@ -98,6 +98,7 @@
       neighbors = settings$neighbors,
       diagnostics = engine$diagnostics, call = call)
     class(result) <- "seg_result"
+    if (store_local_keys && !is.null(prepared$unit)) result$unit <- prepared$unit
     if (!is.null(case_info)) {
       result$case <- case_info$ids[k]
       if (!is.null(result$data) && case_info$column %in% names(result$data) &&
@@ -114,6 +115,7 @@
   result <- results[[1L]]
   result$case <- result$analyses <- result$data <- result$population <- result$site <- NULL
   result$cases <- results
+  result$unit <- NULL
   result$case_ids <- case_info$ids
   result$surface_info <- list(type = settings$surface,
                              cases = lapply(results, `[[`, "surface_info"))
@@ -124,7 +126,7 @@
   result
 }
 
-#' Spatial segregation results
+#' Segregation results
 #'
 #' [seg()] returns a `seg_result`. Each element of `analyses` contains `indices`, optional
 #' `env`, `definition`, `normalizers`, and a status for each band. Stored
@@ -142,7 +144,10 @@
 #' row numbering; absent observations have zero population. Definitions and
 #' normalizers remain case-specific. Extracted tables include `case` for these
 #' results, including when a single case was supplied. Ordinary results omit it.
-#' Local results contain one row per unique spatial site. When input data are
+#' For conventional segregation, each location represents an organizational
+#' unit at band zero. With `unit` supplied, local tables include its original
+#' label in the `unit` column. Location numbers are specific to each case.
+#' Spatial results contain one row per unique spatial site. When input data are
 #' retained, `data` preserves the supplied records for repeated locations and
 #' `site` maps each stored data row to a row of `coords`, `geometry`, `population`,
 #' and the local-result matrices. Scores and additive contributions are site-level;
@@ -235,7 +240,7 @@ NULL
 #' @export
 print.seg_result <- function(x, ...) {
   if (!is.null(x$cases)) {
-    cat("\nSpatial segregation across", length(x$cases), "cases and",
+    cat("\nSegregation across", length(x$cases), "cases and",
         length(x$cases[[1L]]$analyses), "variables\n")
     cat("Neighborhoods:", x$neighbors$type, "| search:", x$neighbors$engine, "\n")
     cat("Bands:", paste(x$bands, collapse = ", "), "\n")
@@ -243,7 +248,7 @@ print.seg_result <- function(x, ...) {
         if (length(x$cases) > 6) ", ..." else "", "\n", sep = "")
     return(invisible(x))
   }
-  cat("\nSpatial segregation across", length(x$analyses), "variables\n")
+  cat("\nSegregation across", length(x$analyses), "variables\n")
   cat("Neighborhoods:", x$neighbors$type, "| bands:", paste(x$bands, collapse = ", "), "\n")
   cat("Space:", x$neighbors$space, "| search:", x$neighbors$engine, "\n")
   for (name in names(x$analyses)) {
@@ -329,8 +334,9 @@ as.data.frame.seg_result <- function(x, row.names = NULL, optional = FALSE,
     }
   }
   out <- .seg_bind_result_rows(rows, schema)
-  if (what %in% c("env", "interpolation", "scores", "contributions") && !is.null(x$node_id)) {
-    out$node <- x$node_id[out$location]
+  if (what %in% c("env", "interpolation", "scores", "contributions")) {
+    if (!is.null(x$node_id)) out$node <- x$node_id[out$location]
+    if (!is.null(x$unit)) out$unit <- x$unit[out$location]
   }
   if (!is.null(x$case)) {
     out <- data.frame(case = rep(x$case, nrow(out)), out, check.names = FALSE)
@@ -512,7 +518,7 @@ st_as_sf.seg_result <- function(x, ..., variables = NULL, bands = NULL,
                                 what = c("env", "scores", "contributions")) {
   .seg_unused_arguments(list(...))
   if (is.null(x$coords) && is.null(x$geometry))
-    stop("No stored geometry or coordinates; network-only results cannot be mapped",
+    stop("No stored geometry or coordinates; conventional or network-only results cannot be mapped",
          call. = FALSE)
   what <- match.arg(what)
   out <- as.data.frame(x, what = what, variables = variables, bands = bands)

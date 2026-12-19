@@ -56,7 +56,7 @@ or `"intervals"` to specify the interpretation directly. Supplied
 interval labels do not determine numerical spacing. A single column in `vars`
 selects observed memberships or values; multiple columns select counts. For
 long-form aggregated data, select the membership/value column and supply the
-population-count column as `weights`, with locations repeated across categories.
+population-count column as `weight`, with locations repeated across categories.
 These and `seg_categorical()` are the three specification
 constructors; interval input uses the same continuous constructor as exact input.
 
@@ -135,18 +135,18 @@ reports that they were not retained. Shared spatial inputs are stored once.
 Let $m_{iv}$ be the eligible population for variable $v$ at support point $i$.
 Index averaging weights are $\alpha_{iv}=m_{iv}/\sum_i m_{iv}$.
 Counts supply this mass through their row totals. Observed values use a
-specification's `weights`, otherwise the common `population`, otherwise one
+specification's `weight`, otherwise the common `weight`, otherwise one
 per row. Missing values fail by default. `na.action="omit"` sets only that
 variable's eligible mass to zero for affected rows (entire count rows if any
 category is missing). Missing population weights are always invalid.
 
 For kNN, each variable uses its own eligible population for neighbor selection.
 An ethnicity neighborhood of 100 residents and an income neighborhood of 100
-adults can therefore have different radii. `population` supplies default
-weights for observed values; descriptor `weights` override it, and count
+adults can therefore have different radii. `weight` supplies default
+weights for observed values; a variable-specific `weight` overrides it, and count
 specifications always use their own row totals. With no supplied weights,
 kNN observed-value rows each represent one person. For radius neighborhoods,
-the reference `population` also controls population-based default distance
+the reference `weight` also controls population-based default distance
 bands. It can be inferred when count or weight totals agree; supply it when
 those totals differ. Multiple marginal count tables need no joint
 cross-tabulation for these separate analyses; they cannot identify joint
@@ -255,7 +255,7 @@ share_result <- seg(
     summary = list(type = "shares", probs = 0.5)
   )),
   bands = 0,
-  weighting = "unweighted",
+  kernel = "uniform",
   measures = "all",
   scope = "both",
   output = "full"
@@ -291,7 +291,7 @@ rank_result <- seg(
     summary = list(type = "quantiles", probs = 0.5, mean_rank = TRUE)
   )),
   bands = 0,
-  weighting = "unweighted",
+  kernel = "uniform",
   measures = "exposure",
   output = "full"
 )
@@ -417,9 +417,4 @@ gridded <- seg(areas,
 as.data.frame(gridded)
 ```
 
-The package is in pre-1.0 development. Use a named `variables` list for
-explicit specifications, or column-name shorthand for one categorical
-analysis. Results use `result$analyses[[variable_name]]`; stored environments
-contain the requested share or rank summaries. There is no compatibility
-calling convention for the original seg API. Mathematical definitions and
-sources are collected in `vignette("segcetera-measure-definitions")`.
+Use a named `variables` list for explicit specifications, or column-name shorthand for one categorical analysis. Results use `result$analyses[[variable_name]]`; stored environments contain the requested share or rank summaries. Mathematical definitions and sources are collected in `vignette("segcetera-measure-definitions")`.

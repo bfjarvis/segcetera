@@ -40,7 +40,7 @@ system.time(
     bands = bands,
     neighbors = "radius",
     measures = "all",
-    weighting = "biweight",
+    kernel = "biweight",
     scope = "both",
     output = "localenv"
   )

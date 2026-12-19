@@ -13,7 +13,7 @@ knitr::opts_chunk$set(
   comment = "#>",
   fig.width = 7,
   fig.height = 5,
-  dpi = 120
+  dpi = 96
 )
 ```
 
@@ -83,7 +83,7 @@ system.time(
     search = "boost",
     neighbors = "radius",
     measures = "all",
-    weighting = "unweighted",
+    kernel = "uniform",
     scope = "both",
     output = "full"
   )
@@ -241,7 +241,7 @@ result_polygons <- seg(
   variables = c("group_A", "group_B"),
   neighbors = "radius",
   bands = c(0, bands),
-  weighting = "biweight",
+  kernel = "biweight",
   surface = "raw",
   scope = "both",
   output = "full"
@@ -262,7 +262,7 @@ result_grid <- seg(
   variables = group_cols,
   neighbors = "radius",
   bands = c(0, bands),
-  weighting = "biweight",
+  kernel = "biweight",
   surface = "grid", # non-smoothed grid
   nrow = 30,
   ncol = 30,
@@ -276,7 +276,7 @@ result_pycno <- seg(
   variables = group_cols,
   neighbors = "radius",
   bands = c(0, bands),
-  weighting = "biweight",
+  kernel = "biweight",
   surface = "pycno", # pycnophylactic smoothing
   nrow = 30,
   ncol = 30,
@@ -377,7 +377,7 @@ result_micro <- seg(
   variables = micro_variables,
   coords = c("x", "y"),
   bands = bands,
-  weighting = "biweight",
+  kernel = "biweight",
   scope = "both",
   output = "full"
 )
@@ -522,7 +522,7 @@ result_counts <- seg(
   voronoi_counts,
   variables = count_variables,
   bands = bands,
-  weighting = "biweight",
+  kernel = "biweight",
   surface = "raw",
   scope = "both",
   output = "full"
@@ -617,7 +617,7 @@ result_patterns <- tryCatch(
           variables = variables,
           coords = c("x", "y"),
           bands = bands,
-          weighting = "biweight",
+          kernel = "biweight",
           measures = "information",
           scope = "overall"
         )
@@ -650,4 +650,4 @@ result_patterns |>
 
 # Further information
 
-There's more to the package than what is demonstrated in this vignette. There's a technical vignette explaining the different measures and details of their [formulas and computation](segcetera-multiple-variables.html). More information about surface construction and pycnophylactic smoothing can be found in the [surface guide](segcetera-surface-construction.html). And information about how to use `segcetera` for network data can be found in the [network segregation overview](segcetera-networks.html).
+For details on the measures, see the [formulas and computation](segcetera-measure-definitions.html). The [surface guide](segcetera-surface-construction.html) covers grid construction and pycnophylactic smoothing. The [network guide](segcetera-networks.html) shows how to define neighborhoods using network distances.

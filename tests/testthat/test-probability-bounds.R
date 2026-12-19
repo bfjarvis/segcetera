@@ -3,10 +3,10 @@ test_that("grouped local probabilities respect exact bounds across kernels", {
   d <- data.frame(x = seq(0, 1, length.out = n), y = 0, value = seq_len(n))
   specs <- list(income = seg_continuous(vars = "value"))
   for (neighbors in c("radius", "knn")) {
-    for (weighting in c("biweight", "unweighted", "inverse", "exponential")) {
+    for (weighting in c("biweight", "uniform", "inverse", "exponential")) {
       result <- seg(d, specs, coords = c("x", "y"), neighbors = neighbors,
         bands = if (neighbors == "radius") c(.03, .08, .15) else c(5, 13, 25),
-        weighting = weighting, output = "full")
+        kernel = weighting, output = "full")
       a <- result$analyses$income
       for (env in a$env) {
         expect_true(all(env >= 0 & env <= 1))

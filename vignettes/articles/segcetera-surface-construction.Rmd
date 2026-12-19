@@ -13,8 +13,12 @@ knitr::opts_chunk$set(
   comment = "#>",
   fig.width = 7,
   fig.height = 4.5,
-  # Keep knitr intermediates outside the checkout, including when knitted directly.
-  fig.path = file.path(tempdir(), "segcetera-surface-figures", "")
+  # Let pkgdown collect figures before the knitting session ends.
+  fig.path = if (identical(Sys.getenv("IN_PKGDOWN"), "true")) {
+    knitr::opts_chunk$get("fig.path")
+  } else {
+    file.path(tempdir(), "segcetera-surface-figures", "")
+  }
 )
 ```
 

@@ -646,14 +646,16 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
   std::unique_ptr<EuclideanSearch> euclidean;
   std::unique_ptr<GraphSearch> graph;
   if(relational) graph.reset(new GraphSearch(network));
-  else if (search != Grid) euclidean.reset(new EuclideanSearch(X,Y,search==Indexed));
+  else if (search != Grid && search != NoSearch)
+    euclidean.reset(new EuclideanSearch(X,Y,search==Indexed));
   const CharacterVector names=variables.names();
   std::vector<std::unique_ptr<VariableAnalysis>> models;
   for(int v=0;v<variables.size();++v) {
     const List config = variables[v], settings = config["settings"];
     const std::string scope = as<std::string>(settings["scope"]);
     const std::string output = as<std::string>(settings["output"]);
-    models.emplace_back(new VariableAnalysis(config,n,B,output!="indices",
+    const int sites = search == NoSearch ? as<NumericVector>(config["mass"]).size() : n;
+    models.emplace_back(new VariableAnalysis(config,sites,B,output!="indices",
       output!="localenv",scope!="pairwise",scope!="overall",
       as<bool>(settings["keep_scores"]),as<bool>(settings["keep_contributions"])));
   }
@@ -694,10 +696,38 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
     members[group].push_back(v);
   }
   int focal_searches=0;
+  // Conventional cases may contain different units. Each model scores its
+  // observed distribution directly, with no spatial candidates or distances.
+  double work = n;
+  if (search == NoSearch) {
+    work = 0;
+    for (const auto& model : models) work += model->T_i.size();
+  }
   int next_progress = 10;
-  int progress_at = static_cast<int>(std::ceil(n / 10.0));
+  double progress_at = std::ceil(work / 10.0);
+  auto progress = [&](double completed) {
+    while (next_progress <= 100 && completed >= progress_at) {
+      Rcout << "Progress: " << next_progress << "%\n";
+      next_progress += 10;
+      progress_at = std::ceil(work * next_progress / 100.0);
+    }
+  };
+  if (search == NoSearch) {
+    NeighborhoodWeights unit;
+    unit.ids.resize(1);
+    unit.weights.push_back(1.0);
+    double completed = 0;
+    for (auto& model : models) {
+      for (int i = 0; i < model->T_i.size(); ++i) {
+        if (i % 256 == 0) checkUserInterrupt();
+        unit.ids[0] = i;
+        model->seg_process_neighborhood(i, 0, unit);
+        if (verbose && ++completed >= progress_at) progress(completed);
+      }
+    }
+  }
   NeighborhoodWeights radius_weights;
-  for(int i=0;i<n;++i) {
+  for(int i=0;search != NoSearch && i<n;++i) {
     if(i%256==0) checkUserInterrupt();
     const auto candidates=relational ? graph->find(i,largest,knn,eligible) :
                          grid_search ? grid_search->find(i,largest,knn,eligible) :
@@ -764,13 +794,7 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
       }
     }
     // Every model (including every case) has now processed this location.
-    if (verbose && i + 1 >= progress_at) {
-      while (next_progress <= 100 && i + 1 >= progress_at) {
-        Rcout << "Progress: " << next_progress << "%\n";
-        next_progress += 10;
-        progress_at = static_cast<int>(std::ceil(n * (next_progress / 100.0)));
-      }
-    }
+    if (verbose && i + 1 >= progress_at) progress(i + 1);
   }
   List out(variables.size());
   int local_environments = 0;

@@ -4,9 +4,9 @@ test_that("weighted local quantiles use global midranks and preserve ties", {
   summary <- list(type = "quantiles", probs = c(.1, .5, .9))
   run <- function(d, spec) {
     seg(d, list(v = spec), coords = c("x", "y"), bands = c(1, 4),
-      weighting = "unweighted", output = "full")
+      kernel = "uniform", output = "full")
   }
-  r <- run(d, seg_continuous(vars = "v", weights = "w", summary = summary))
+  r <- run(d, seg_continuous(vars = "v", weight = "w", summary = summary))
   expect_equal(unname(r$analyses$v$env[[1]][1, ]), rep(.2, 3))
   expect_equal(unname(r$analyses$v$env[[1]][3, ]), c(.5, .8, .8))
   expect_equal(unname(r$analyses$v$env[[2]][1, ]), c(.2, .5, .8))
@@ -18,7 +18,7 @@ test_that("weighted local quantiles use global midranks and preserve ties", {
   expect_equal(r$analyses$v$env, aggregate$analyses$v$env, tolerance = 1e-12)
   expect_equal(r$analyses$v$indices, aggregate$analyses$v$indices, tolerance = 1e-12)
   d$v <- exp(d$v / 100)
-  transformed <- run(d, seg_continuous(vars = "v", weights = "w", summary = summary))
+  transformed <- run(d, seg_continuous(vars = "v", weight = "w", summary = summary))
   expect_equal(r$analyses$v$env, transformed$analyses$v$env)
 })
 
@@ -27,7 +27,7 @@ test_that("interval quantiles and shares use the same linear CDF model", {
   run <- function(d, columns, summary) {
     suppressWarnings(seg(d, list(v = seg_continuous(vars = columns,
       representation = "intervals", summary = summary)), coords = c("x", "y"),
-      bands = 0, weighting = "unweighted", output = "full"))
+      bands = 0, kernel = "uniform", output = "full"))
   }
   q <- run(d, c("a", "b", "c"), list(type = "quantiles", probs = c(.25, .5, .75)))
   s <- run(d, c("a", "b", "c"), list(probs = c(.1, .5)))
@@ -55,14 +55,14 @@ test_that("local summaries follow kernels and proportional kNN boundaries", {
     vapply(probabilities, function(p) ranks[present[which(cumulative >= p)[1]]],
       numeric(1))
   }
-  spec <- list(v = seg_continuous(vars = "v", weights = "w",
+  spec <- list(v = seg_continuous(vars = "v", weight = "w",
     summary = list(type = "quantiles", probs = probabilities)))
   radius <- seg(d, spec, coords = c("x", "y"), bands = 4,
-    weighting = "exponential", output = "full")
+    kernel = "exponential", output = "full")
   expect_equal(unname(radius$analyses$v$env[[1]][1, ]),
     inverse(d$w * exp(-abs(d$x) / 4)))
   nearest <- seg(d, spec, coords = c("x", "y"), neighbors = "knn", bands = 4,
-    weighting = "unweighted", output = "full")
+    kernel = "uniform", output = "full")
   expect_equal(unname(nearest$analyses$v$env[[1]][1, ]), inverse(c(1, 1, 2, 0)))
   expect_equal(nearest$analyses$v$knn$min_population, 4)
 })
@@ -103,7 +103,7 @@ test_that("local shares do not require exposure calculation", {
   r <- seg(d, list(v = seg_continuous(vars = "v", summary = list(probs = .5)),
     o = seg_ordinal(vars = "o", localenv = list(type = "shares", probs = c(0, .5, 1)))),
     coords = c("x", "y"), measures = "information", bands = 20,
-    weighting = "unweighted", output = "full")
+    kernel = "uniform", output = "full")
   for (a in r$analyses) {
     expect_equal(unname(a$env[[1]]), matrix(.5, 10, 2))
     expect_null(a$indices$overall$p)
@@ -131,7 +131,7 @@ test_that("continuous environment storage stays compact at large bandwidths", {
   d <- data.frame(x = seq(0, 1, length.out = 500), y = 0, v = seq_len(500))
   r <- seg(d, list(v = seg_continuous(vars = "v",
     summary = list(type = "quantiles", probs = seq(.1, .9, .1)))),
-    coords = c("x", "y"), bands = c(1, 2, 3), weighting = "unweighted", output = "full")
+    coords = c("x", "y"), bands = c(1, 2, 3), kernel = "uniform", output = "full")
   expect_equal(dim(r$analyses$v$env[[3]]), c(500L, 9L))
   expect_lt(as.numeric(object.size(r)), 1024^2)
   expect_equal(r$analyses$v$definition$scores, as.numeric(d$v))

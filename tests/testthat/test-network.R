@@ -13,7 +13,7 @@ network_distances <- function(nodes, edges, weighted=FALSE, directed=FALSE) {
 }
 
 network_environment <- function(counts, distances, target, knn=FALSE,
-                                weighting="unweighted") {
+                                kernel="uniform") {
   mass <- rowSums(counts)
   result <- counts * 0
   for (i in seq_len(nrow(counts))) {
@@ -36,7 +36,7 @@ network_environment <- function(counts, distances, target, knn=FALSE,
       stopifnot(remaining<1e-10)
     } else inclusion[distance<=target] <- 1
     weight <- inclusion
-    if(weighting=="exponential") {
+    if(kernel=="exponential") {
       bw <- if(radius>0) radius * if(knn) (1+sqrt(.Machine$double.eps)) else 1 else 1
       weight <- weight*exp(-distance/bw)
     }
@@ -56,12 +56,12 @@ test_that("network paths agree with Euclidean paths for every variable type", {
     o=seg_ordinal(vars="o"),b=seg_continuous(representation = "intervals", vars=c("a","b"),
       summary=list(probs=sum(d$a)/sum(d$a+d$b))),
     v=seg_continuous(vars="v"))
-  for (mode in c("radius","knn")) for (kernel in c("unweighted","biweight","inverse","exponential")) {
+  for (mode in c("radius","knn")) for (kernel in c("uniform","biweight","inverse","exponential")) {
     bands <- if(mode=="radius") c(0,2,5) else c(2,4)
-    spatial <- seg(d,variables,coords=c("x","y"),population=rep(1,5),
-      neighbors=mode,bands=bands,weighting=kernel,output="full")
-    relational <- seg(d,variables,network=net,node_id="node",population=rep(1,5),
-      neighbors=mode,bands=bands,weighting=kernel,output="full")
+    spatial <- seg(d,variables,coords=c("x","y"),weight=rep(1,5),
+      neighbors=mode,bands=bands,kernel=kernel,output="full")
+    relational <- seg(d,variables,network=net,node_id="node",weight=rep(1,5),
+      neighbors=mode,bands=bands,kernel=kernel,output="full")
     expect_equal(relational$analyses,spatial$analyses,tolerance=1e-12)
     expect_equal(relational$neighbors$distance_units,"minutes")
     expect_equal(relational$neighbors$space,"network")
@@ -69,7 +69,7 @@ test_that("network paths agree with Euclidean paths for every variable type", {
   }
 })
 
-test_that("weighted and unweighted neighborhoods match an independent reference", {
+test_that("weighted and uniform neighborhoods match an independent reference", {
   set.seed(490)
   n <- 12
   edges <- rbind(data.frame(from=1:n,to=c(2:n,1)),
@@ -83,10 +83,10 @@ test_that("weighted and unweighted neighborhoods match an independent reference"
   for (directed in c(FALSE,TRUE)) for (weighted in c(FALSE,TRUE)) {
     net <- seg_network(edges,cost=if(weighted)"cost" else NULL,directed=directed)
     distance <- network_distances(as.character(1:n),edges,weighted,directed)
-    for (knn in c(FALSE,TRUE)) for (kernel in c("unweighted","exponential")) {
+    for (knn in c(FALSE,TRUE)) for (kernel in c("uniform","exponential")) {
       bands <- if(knn)c(2.5,15) else c(0,1,3)
       r <- seg(d,vars,network=net,node_id="node",bands=bands,
-        neighbors=if(knn)"knn" else "radius",weighting=kernel,output="full")
+        neighbors=if(knn)"knn" else "radius",kernel=kernel,output="full")
       for (v in names(vars)) for (b in seq_along(bands)) {
         counts <- as.matrix(d[vars[[v]]$counts])
         expected <- network_environment(counts,distance,bands[b],knn,kernel)
@@ -107,7 +107,7 @@ test_that("KNN completes hop and zero-cost boundary groups", {
   d <- data.frame(node=0:580,a=c(rep(1,81),rep(0,500)),b=c(rep(0,81),rep(1,500)))
   r <- seg(d,list(g=seg_categorical(vars=c("a","b"))),
     network=seg_network(edges),node_id="node",neighbors="knn",bands=100,
-    weighting="unweighted",output="full")
+    kernel="uniform",output="full")
   expect_equal(unname(r$analyses$g$env[[1]][1,]),c(.81,.19))
   expect_equal(r$analyses$g$knn$min_population,100)
   expect_equal(r$analyses$g$knn$max_population,100)
@@ -115,7 +115,7 @@ test_that("KNN completes hop and zero-cost boundary groups", {
   d <- data.frame(node=letters[1:4],a=c(1,1,0,0),b=c(0,0,1,1))
   r <- seg(d,list(g=seg_categorical(vars=c("a","b"))),
     network=seg_network(edges,cost="cost"),node_id="node",neighbors="knn",
-    bands=2,weighting="unweighted",output="full")
+    bands=2,kernel="uniform",output="full")
   expect_equal(unname(r$analyses$g$env[[1]][1,]),c(2/3,1/3))
 })
 
@@ -124,12 +124,12 @@ test_that("transit nodes, parallel edges and shared observation nodes conserve m
   d <- data.frame(node=c("a","a","b"),g=c("A","B","B"))
   vars <- list(g=seg_categorical(vars="g"))
   r <- seg(d,vars,network=seg_network(edges,cost="cost"),node_id="node",
-             bands=c(0,2),weighting="unweighted",output="full")
+             bands=c(0,2),kernel="uniform",output="full")
   expect_equal(unname(r$analyses$g$env[[1]][1,]),c(.5,.5))
   expect_equal(unname(r$analyses$g$env[[2]][1,]),c(1/3,2/3))
   expect_equal(r$network$nodes,3)
   k <- seg(d,vars,network=seg_network(edges,cost="cost"),node_id="node",
-    neighbors="knn",bands=1.5,weighting="unweighted",output="full")
+    neighbors="knn",bands=1.5,kernel="uniform",output="full")
   expect_equal(unname(k$analyses$g$env[[1]][1,]),c(.5,.5))
   expect_equal(k$analyses$g$knn$min_population,1.5)
   expect_setequal(as.data.frame(k,what="env")$node,c("a","b"))
@@ -140,7 +140,7 @@ test_that("network neighborhoods preserve row and edge order invariance", {
   edges <- data.frame(from=letters[1:5],to=letters[2:6])
   vars <- list(g=seg_categorical(vars=c("a","b")))
   run <- function(d,edges) seg(d,vars,network=seg_network(edges),node_id="node",
-    neighbors="knn",bands=25,weighting="exponential",output="full")
+    neighbors="knn",bands=25,kernel="exponential",output="full")
   r <- run(d,edges)
   p <- c(4,1,6,2,5,3)
   reordered <- run(d[p,],edges[5:1,])
@@ -172,16 +172,16 @@ test_that("geometry is optional and never determines network distances", {
   net <- seg_network(data.frame(from="a",to="b"))
   vars <- list(g=seg_categorical(vars="g"))
   r <- seg(d,vars,network=net,node_id="node",bands=1,
-             weighting="unweighted",output="full")
+             kernel="uniform",output="full")
   expect_null(r$coords)
   expect_error(sf::st_as_sf(r),"network-only")
   spatial <- sf::st_as_sf(d,coords=c("x","y"),sf_column_name="shape",crs=3857)
   mapped <- seg(spatial,vars,network=net,node_id="node",bands=1,
-                  weighting="unweighted",output="full")
+                  kernel="uniform",output="full")
   expect_equal(mapped$analyses,r$analyses)
   expect_s3_class(sf::st_as_sf(mapped),"sf")
   coordinates <- seg(d,vars,coords=c("x","y"),network=net,node_id="node",
-    bands=1,weighting="unweighted",output="full")
+    bands=1,kernel="uniform",output="full")
   expect_s3_class(sf::st_as_sf(coordinates),"sf")
   small <- seg(d,vars,network=net,node_id="node",bands=1)
   expect_null(small$data)

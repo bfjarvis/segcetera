@@ -13,12 +13,12 @@ test_that("grid offsets reproduce radius and population-kNN analyses", {
     exact_rows = seg_continuous("v")
   )
   for (mode in c("radius", "knn")) {
-    for (kernel in c("unweighted", "biweight", "inverse", "exponential")) {
+    for (kernel in c("uniform", "biweight", "inverse", "exponential")) {
       for (normalize in c(FALSE, TRUE)) {
         run <- function(search) seg(d, variables, coords = c("x", "y"),
-          population = rep(1, n), neighbors = mode,
+          weight = rep(1, n), neighbors = mode,
           bands = if (mode == "radius") c(6, 0, 2, 3, 6) else c(5, 1, 9, 5),
-          weighting = kernel, normalize = normalize, search = search,
+          kernel = kernel, normalize = normalize, search = search,
           output = "full", keep_scores = TRUE, keep_contributions = TRUE)
         grid <- run("grid")
         expect_equal(grid$analyses, run("boost")$analyses, tolerance = 1e-11)

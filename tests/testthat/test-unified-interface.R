@@ -4,11 +4,11 @@ test_that("categorical column shorthand agrees with explicit specifications", {
     a = c(2, 0, 4, 0), b = c(0, 3, 0, 1))
   expect_message(
     micro <- seg(d, "race", coords = c("x", "y"),
-      population = "residents", bands = c(0, 2), output = "full"),
+      weight = "residents", bands = c(0, 2), output = "full"),
     "Assuming categorical observed memberships.*observed category memberships"
   )
   explicit <- seg(d, list(race = seg_categorical(vars = "race")),
-    coords = c("x", "y"), population = "residents", bands = c(0, 2),
+    coords = c("x", "y"), weight = "residents", bands = c(0, 2),
     output = "full")
   expect_identical(names(micro$analyses), "race")
   expect_equal(micro$analyses, explicit$analyses)
@@ -53,9 +53,9 @@ test_that("vars selects observed columns or ordered count columns", {
     expect_null(counts$values)
     expect_identical(constructor(2L)$values, 2L)
     expect_identical(constructor(c(3L, 1L))$counts, c(3L, 1L))
-    expect_identical(constructor("race", weights = "n")$weights, "n")
-    expect_error(constructor(c("a", "b"), weights = "n"),
-      "weights.*one column")
+    expect_identical(constructor("race", weight = "n")$weight, "n")
+    expect_error(constructor(c("a", "b"), weight = "n"),
+      "weight.*one column")
     for (invalid in list(NULL, character(), NA_character_, "", c("a", "a"),
                          0, -1, 1.5, Inf, NA_real_, TRUE, list("a"),
                          matrix("a"), 1i)) {
@@ -74,14 +74,14 @@ test_that("weighted long-form categories agree with wide neighborhood counts", {
   long <- data.frame(wide[rows, c("x", "y")],
     race = rep(groups, nrow(wide)),
     n = as.vector(t(as.matrix(wide[groups]))))
-  for (weighting in c("unweighted", "biweight")) {
+  for (weighting in c("uniform", "biweight")) {
     counts <- seg(wide, list(race = seg_categorical(vars = groups)),
       coords = c("x", "y"), bands = c(0, 2, 10),
-      weighting = weighting, output = "full")
+      kernel = weighting, output = "full")
     members <- seg(long,
-      list(race = seg_categorical(vars = "race", weights = "n")),
+      list(race = seg_categorical(vars = "race", weight = "n")),
       coords = c("x", "y"), bands = c(0, 2, 10),
-      weighting = weighting, output = "full")
+      kernel = weighting, output = "full")
     expect_equal(members$analyses$race$indices, counts$analyses$race$indices,
       tolerance = 1e-12)
     for (b in seq_along(counts$bands)) {
@@ -129,7 +129,7 @@ test_that("interval membership and counts give the same continuous calculation",
   columns <- c("low","middle","high")
   for(label in columns) d[[label]] <- ifelse(d$band==label,d$w,0)
   variables <- list(
-    members=seg_continuous(vars="band",weights="w",representation="intervals",
+    members=seg_continuous(vars="band",weight="w",representation="intervals",
       summary=list(probs=c(.2,.5))),
     counts=seg_continuous(vars=columns,representation="intervals",
       summary=list(probs=c(.2,.5))))
@@ -140,7 +140,7 @@ test_that("interval membership and counts give the same continuous calculation",
     })
     r <- seg(d,coords=c("x","y"),variables=specs,neighbors=mode,
       bands=if(mode=="radius") c(0,2,10) else c(1,5,10),
-      weighting="unweighted",output="full")
+      kernel="uniform",output="full")
     for(part in c("indices","env","normalizers","status","knn"))
       expect_equal(r$analyses$members[[part]],r$analyses$counts[[part]],tolerance=1e-12)
     expect_equal(unname(r$analyses$members$definition$shares),
@@ -159,7 +159,7 @@ test_that("interval membership and counts give the same continuous calculation",
   expect_error(seg(d,coords=c("x","y"),variables=list(v=variables$members),bands=1),
                "ordered")
   explicit <- seg(d,coords=c("x","y"),variables=list(
-    v=seg_continuous(vars="band",weights="w",representation="intervals",levels=columns,
+    v=seg_continuous(vars="band",weight="w",representation="intervals",levels=columns,
       summary=list(probs=c(.2,.5)))),
     bands=1)
   expect_identical(explicit$analyses$v$definition$representation,"intervals")
@@ -207,13 +207,13 @@ test_that("all count variable types share grid surfaces and neighborhood discove
   totals <- vapply(vars, function(z) sum(as.matrix(sf::st_drop_geometry(areas)[z$counts])),numeric(1))
   for (surface in c("grid","pycno")) for (neighbors in c("radius","knn")) {
     band <- if(neighbors=="radius") .9 else 3
-    result <- seg(areas,vars,population="residents",bands=band,surface=surface,
+    result <- seg(areas,vars,weight="residents",bands=band,surface=surface,
                      neighbors=neighbors,nrow=4,ncol=4,converge=1,
                      surface_audit=TRUE,output="full",scope="overall")
     expect_equal(result$diagnostics$focal_searches,nrow(result$coords))
     expect_named(result$surface_info$variables,names(vars))
     for (name in names(vars)) {
-      alone <- seg(areas,vars[name],population="residents",bands=band,surface=surface,
+      alone <- seg(areas,vars[name],weight="residents",bands=band,surface=surface,
                        neighbors=neighbors,nrow=4,ncol=4,converge=1,
                        output="full",scope="overall")
       expect_equal(result$analyses[[name]],alone$analyses[[name]],tolerance=1e-10)

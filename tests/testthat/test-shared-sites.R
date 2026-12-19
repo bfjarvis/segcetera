@@ -17,9 +17,9 @@ test_that("shared sites match explicit aggregation for all variable types", {
       counts[[value]] <- as.numeric(rowsum(mass, rows, reorder = FALSE))
     }
   }
-  micro <- list(g = seg_categorical("g", weights = "w", na.action = "omit"),
-    o = seg_ordinal("o", weights = "w", na.action = "omit"),
-    v = seg_continuous("v", weights = "w", na.action = "omit",
+  micro <- list(g = seg_categorical("g", weight = "w", na.action = "omit"),
+    o = seg_ordinal("o", weight = "w", na.action = "omit"),
+    v = seg_continuous("v", weight = "w", na.action = "omit",
                        summary = list(probs = c(.25, .5, .75))))
   aggregate <- list(g = seg_categorical(c("A", "B", "C")),
     o = seg_ordinal(as.character(1:3)),
@@ -27,10 +27,10 @@ test_that("shared sites match explicit aggregation for all variable types", {
                        representation = "exact", scores = c(10, 20, 30, 50, 80),
                        summary = list(probs = c(.25, .5, .75))))
   for (mode in c("radius", "knn")) for (search in c("brute", "boost", "grid")) {
-    for (kernel in c("unweighted", "biweight", "inverse", "exponential")) {
+    for (kernel in c("uniform", "biweight", "inverse", "exponential")) {
       run <- function(x, variables, population) seg(x, variables,
-        coords = c("x", "y"), population = population, neighbors = mode,
-        search = search, weighting = kernel,
+        coords = c("x", "y"), weight = population, neighbors = mode,
+        search = search, kernel = kernel,
         bands = if (mode == "radius") c(0, 100, 250) else c(1, 8, 15),
         output = "full", keep_scores = TRUE, keep_contributions = TRUE)
       actual <- run(d, micro, d$w)
@@ -54,7 +54,7 @@ test_that("site results are invariant to record order and retain exact quantiles
   variables <- list(v = seg_continuous("v",
     summary = list(type = "quantiles", probs = c(.25, .5, .75))))
   run <- function(x) seg(x, variables, coords = c("x", "y"),
-    neighbors = "knn", bands = c(1, 3), weighting = "unweighted", output = "full")
+    neighbors = "knn", bands = c(1, 3), kernel = "uniform", output = "full")
   r <- run(d)
   shuffled <- run(d[c(2, 1, 4, 3, 6, 5), ])
   expect_equal(r$analyses, shuffled$analyses)
@@ -81,7 +81,7 @@ test_that("default bands use unique support with summed population weights", {
   xy <- data.frame(x = 1:600, y = 0)
   d <- xy[rep(seq_len(600), each = 2), ]
   d$g <- rep(c("A", "B"), 600)
-  expected <- seg_default_bands(xy, coords = c("x", "y"), population = rep(2, 600))
+  expected <- seg_default_bands(xy, coords = c("x", "y"), weight = rep(2, 600))
   expect_equal(seg_default_bands(d, coords = c("x", "y")), expected)
   r <- seg(d, list(g = seg_categorical("g")), coords = c("x", "y"))
   expect_equal(r$bands, expected)

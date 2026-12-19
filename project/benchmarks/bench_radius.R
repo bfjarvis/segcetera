@@ -6,7 +6,7 @@ library(bench)
 # Data generation and full-result agreement checks are outside timed calls.
 point_counts <- c(250L, 500L, 1000L, 1500L, 2500L, 3500L, 5000L, 7500L, 10000L)
 layouts <- c(irregular = "runif", square = "square", hex = "hex")
-kernels <- c("biweight", "unweighted")
+kernels <- c("biweight", "uniform")
 probs <- eval(formals(seg_default_bands)$probs)
 side <- 1000
 seed <- 2026L
@@ -63,7 +63,7 @@ tryCatch({
   save_run("running")
   run_search <- function(search, bands, output = "indices") {
     seg(pattern, variables, coords = c("x", "y"), bands = bands,
-      neighbors = "radius", search = search, weighting = kernel, power = power,
+      neighbors = "radius", search = search, kernel = kernel, power = power,
       normalize = normalize, scope = scope, output = output)
   }
   expressions <- list(brute = quote(run_search("brute", bands)),

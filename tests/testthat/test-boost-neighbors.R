@@ -3,9 +3,9 @@ test_that("radius searches include closed boundaries and coincident points", {
   vars <- list(g=seg_categorical(vars=c("a","b")))
   for (band in c(0,sqrt(97))) {
     indexed <- seg(d,vars,coords=c("x","y"),bands=band,
-                     weighting="unweighted",output="full")
+                     kernel="uniform",output="full")
     brute <- seg(d,vars,coords=c("x","y"),bands=band,
-                   weighting="unweighted",output="full",search="brute")
+                   kernel="uniform",output="full",search="brute")
     expect_equal(indexed$analyses,brute$analyses,tolerance=1e-12)
     expect_equal(unname(indexed$analyses$g$env[[1]][1,]),
                  if(band==0)c(.5,.5) else c(1/3,2/3))
@@ -16,7 +16,7 @@ test_that("KNN includes tied boundary populations proportionately", {
   d <- data.frame(x=c(0,-1,1,0),y=c(0,0,0,1),a=c(10,20,0,0),b=c(0,0,10,30))
   vars <- list(g=seg_categorical(vars=c("a","b")))
   run <- function(d,search="boost") seg(d,vars,coords=c("x","y"),
-    neighbors="knn",bands=25,weighting="unweighted",output="full",search=search)
+    neighbors="knn",bands=25,kernel="uniform",output="full",search=search)
   indexed <- run(d)
   # Ten focal people, then 15/60 of each population at distance one.
   expect_equal(unname(indexed$analyses$g$env[[1]][1,]),c(.6,.4))
@@ -37,12 +37,12 @@ test_that("brute squared-distance filters preserve rounded radius boundaries", {
   bands <- c(20, 0, 1, 5, boundary * (1 - .Machine$double.eps),
              boundary, boundary * (1 + .Machine$double.eps), 1)
   distances <- as.matrix(dist(d[c("x", "y")]))
-  for (kernel in c("unweighted", "biweight", "inverse", "exponential")) {
+  for (kernel in c("uniform", "biweight", "inverse", "exponential")) {
     run <- function(search) seg(d, vars, coords = c("x", "y"),
-      bands = bands, weighting = kernel, search = search, output = "full")
+      bands = bands, kernel = kernel, search = search, output = "full")
     brute <- run("brute")
     expect_equal(brute$analyses, run("boost")$analyses, tolerance = 1e-12)
-    if (kernel == "unweighted") {
+    if (kernel == "uniform") {
       expected <- lapply(bands, function(band) {
         counts <- (distances <= band) %*% as.matrix(d[c("a", "b")])
         unname(counts / rowSums(counts))
@@ -56,7 +56,7 @@ test_that("brute squared-distance filters preserve rounded radius boundaries", {
 test_that("coincident observations share the whole focal site's composition", {
   d <- data.frame(x=0,y=0,g=c("a","b","b","b"))
   r <- seg(d,list(g=seg_categorical(vars="g")),coords=c("x","y"),
-             neighbors="knn",bands=2,weighting="unweighted",output="full")
+             neighbors="knn",bands=2,kernel="uniform",output="full")
   expect_equal(unname(r$analyses$g$env[[1]][1,]),c(.25,.75))
   expect_equal(nrow(r$analyses$g$env[[1]]), 1L)
   expect_equal(r$site, rep(1L, 4))
@@ -68,11 +68,11 @@ test_that("radius band reuse preserves independent results and requested order",
                   a = c(2, 0, 2, 0, 1), b = c(0, 2, 0, 3, 1))
   vars <- list(g = seg_categorical(c("a", "b")))
   bands <- c(2, 0, 0.4, 1, 0.4)
-  for (weighting in c("unweighted", "biweight", "inverse", "exponential")) {
+  for (weighting in c("uniform", "biweight", "inverse", "exponential")) {
     for (normalize in c(FALSE, TRUE)) {
       run <- function(bands) seg(
         d, vars, coords = c("x", "y"), bands = bands,
-        weighting = weighting, normalize = normalize, output = "full"
+        kernel = weighting, normalize = normalize, output = "full"
       )
       joint <- run(bands)
       expect_identical(joint$bands, bands)
@@ -96,8 +96,8 @@ test_that("running counts and sparse exact ranks coexist across radius bands", {
     exact_rows = seg_continuous("value")
   )
   run <- function(bands) seg(
-    d, vars, coords = c("x", "y"), population = d$a + d$b,
-    bands = bands, weighting = "unweighted", output = "full",
+    d, vars, coords = c("x", "y"), weight = d$a + d$b,
+    bands = bands, kernel = "uniform", output = "full",
     keep_scores = TRUE, keep_contributions = TRUE
   )
   bands <- c(1, 0, .25)
@@ -140,7 +140,7 @@ test_that("kernel powers and reused radius buffers match direct weighted counts"
           }, numeric(2))))
         })
         result <- seg(d, vars, coords = c("x", "y"), bands = bands,
-          weighting = kernel, power = power, normalize = normalize, output = "full")
+          kernel = kernel, power = power, normalize = normalize, output = "full")
         expect_equal(unname(lapply(result$analyses$g$env,
           function(z) unname(z[result$site, , drop = FALSE]))), expected,
                      tolerance = 1e-12)

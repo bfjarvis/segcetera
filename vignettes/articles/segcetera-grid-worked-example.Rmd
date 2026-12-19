@@ -1,7 +1,7 @@
 ---
 title: "Worked Example: A 3 by 3 Grid"
 output: rmarkdown::html_vignette
-bibliography: segcetera-references.bib
+bibliography: ../segcetera-references.bib
 vignette: >
   %\VignetteIndexEntry{Worked Example: A 3 by 3 Grid}
   %\VignetteEngine{knitr::rmarkdown}
@@ -116,19 +116,19 @@ But for our clutch of nine neighborhoods, the following operations will suffice.
 localenv <- function(
   data,
   bw = 0,
-  weighting = c("unweighted", "exponential", "biweight"),
+  kernel = c("uniform", "exponential", "biweight"),
   pow = 3
 ) {
-  weighting <- match.arg(weighting)
+  kernel <- match.arg(kernel)
   d <- as.matrix(dist(data[, c("x", "y")], diag = TRUE))
   values <- as.matrix(data[, c("A", "B")])
   if (bw == 0) {
     wgts <- diag(nrow = nrow(data), ncol = nrow(data))
-  } else if (weighting == "unweighted") {
+  } else if (kernel == "uniform") {
     wgts <- matrix(data = 1, nrow = nrow(data), ncol = nrow(data))
-  } else if (weighting == "exponential") {
+  } else if (kernel == "exponential") {
     wgts <- exp(-(d / bw - 1))
-  } else if (weighting == "biweight") {
+  } else if (kernel == "biweight") {
     wgts <- (1 - (d / bw)^pow)^pow
   }
   wgts[d > bw] <- 0
@@ -144,18 +144,18 @@ We can calculate local environments for a range of bandwidths and weighting sche
 ```{r make-localenvs}
 settings <- expand.grid(
   bw = c(0, 1, 2, 3),
-  weighting = c("unweighted", "exponential", "biweight"),
+  kernel = c("uniform", "exponential", "biweight"),
   stringsAsFactors = FALSE
 )
 envs_R <- mapply(
   bw = settings$bw,
-  weighting = settings$weighting,
+  kernel = settings$kernel,
   MoreArgs = list(data = grid),
   SIMPLIFY = FALSE,
-  function(data, bw, weighting) {
-    localenv <- localenv(data, bw, weighting)
-    localenv$setting <- paste0("bw=", bw, ", weighting=", weighting)
-    localenv$out$weighting <- weighting
+  function(data, bw, kernel) {
+    localenv <- localenv(data, bw, kernel)
+    localenv$setting <- paste0("bw=", bw, ", kernel=", kernel)
+    localenv$out$kernel <- kernel
     localenv$out$bw <- bw
     localenv
   }
@@ -164,10 +164,10 @@ envs_R <- mapply(
 names(envs_R) <- envs_R |> lapply(\(x) x$setting) |> as.vector()
 ```
 
-We can display the spatial weights matrix for the 0, 1, 2, and 3 unit bandwidths in the unweighted case as shown below.
+We can display the spatial weights matrix for the 0, 1, 2, and 3 unit bandwidths in the uniform case as shown below.
 
 ```{r spatial-weights-unw2}
-envs_R[grep("unweighted", names(envs_R))] |>
+envs_R[grep("uniform", names(envs_R))] |>
   lapply(\(x) x$wgts)
 ```
 
@@ -192,14 +192,14 @@ envs_R |>
     size = 2.2
   ) +
   coord_equal() +
-  facet_grid(weighting ~ bw, switch = "y", ) +
-  labs(subtitle = "bandwidth", y = "weighting") +
+  facet_grid(kernel ~ bw, switch = "y", ) +
+  labs(subtitle = "bandwidth", y = "kernel") +
   color_scale +
   theme_void() +
   grid_theme
 ```
 
-A couple of observations about these local environments are worth highlighting. First, because every unit has 10 people, the returned A and B counts also sum to 10. The consistency between the raw and spatially weighted population totals follows from every unit having the same population. When population counts vary across units, the spatially weighted totals will generally differ from the raw totals. Second, because the biweight is designed to be 0 at the edge of the bandwidth, specifying `bw=1` yields the same local environment as specifying `bw=0` when one also specifies `weighting="biweight"`. While grid points one unit away technically fall within the bandwidth, they are nonetheless assigned a weight of 0 by the biweighting function.
+A couple of observations about these local environments are worth highlighting. First, because every unit has 10 people, the returned A and B counts also sum to 10. The consistency between the raw and spatially weighted population totals follows from every unit having the same population. When population counts vary across units, the spatially weighted totals will generally differ from the raw totals. Second, because the biweight is designed to be 0 at the edge of the bandwidth, specifying `bw=1` yields the same local environment as specifying `bw=0` when one also specifies `kernel="biweight"`. While grid points one unit away technically fall within the bandwidth, they are nonetheless assigned a weight of 0 by the biweighting function.
 
 ### Indices
 
@@ -280,8 +280,8 @@ indices_R <-
       lapply(calculate_indices, raw = grid) |>
       bind_rows()
   ) |>
-  relocate(weighting, .before = bw) |>
-  arrange(weighting, bw)
+  relocate(kernel, .before = bw) |>
+  arrange(kernel, bw)
 ```
 
 and we can plot segregation curves for all of our cases, separately for the dissimilarity and information theory indices, as follows:
@@ -293,7 +293,7 @@ indices_R |>
     names_to = "measure",
     values_to = "value"
   ) |>
-  ggplot(aes(x = bw, y = value, color = weighting)) +
+  ggplot(aes(x = bw, y = value, color = kernel)) +
   geom_line() +
   theme_minimal() +
   facet_wrap(vars(measure)) +
@@ -310,21 +310,21 @@ indices_R |>
 `segcetera` is designed to produce the same segregation measurements as those presented above. The question is: when we use `segcetera`, do we obtain the same results as our R implementation? We can produce the corresponding local environments and segregation measures in three calls to the `seg` function, which is the main workhorse in the `segcetera` package. We repeat the call for each weighting function, requesting `output="full"` to obtain both the segregation measures and the local environments.
 
 ```{r segcetera-indices}
-weightings <- c("unweighted", "biweight", "exponential")
+kernels <- c("uniform", "biweight", "exponential")
 results_segcetera <- lapply(
-  weightings,
-  function(weighting) {
+  kernels,
+  function(kernel) {
     seg(
       grid,
       variables = c("A", "B"),
       coords = c("x", "y"),
       bands = c(0, 1, 2, 3),
-      weighting = weighting,
+      kernel = kernel,
       output = "full"
     )
   }
 )
-names(results_segcetera) <- weightings
+names(results_segcetera) <- kernels
 ```
 
 
@@ -343,7 +343,7 @@ envs_segcetera <- results_segcetera |>
       values_from = value
     )
   }) |>
-  bind_rows(.id = "weighting") |>
+  bind_rows(.id = "kernel") |>
   mutate(xy = as.data.frame(sf::st_coordinates(geometry))) |>
   sf::st_drop_geometry() |>
   unnest_wider(xy) |>
@@ -369,8 +369,8 @@ envs_segcetera |>
     size = 2.2
   ) +
   coord_equal() +
-  facet_grid(weighting ~ band, switch = "y", ) +
-  labs(subtitle = "bandwidth", y = "weighting") +
+  facet_grid(kernel ~ band, switch = "y", ) +
+  labs(subtitle = "bandwidth", y = "kernel") +
   color_scale +
   theme_void() +
   grid_theme
@@ -381,12 +381,12 @@ We can also directly compare the local environment results from the custom `R` f
 ```{r compare-localenvs}
 all.equal(
   envs_segcetera |>
-    arrange(weighting, band, -y, x) |>
+    arrange(kernel, band, -y, x) |>
     select(A, B),
   envs_R |>
     lapply(\(x) x$out) |>
     bind_rows() |>
-    arrange(weighting, bw, -y, x) |>
+    arrange(kernel, bw, -y, x) |>
     select(A, B)
 )
 ```
@@ -401,13 +401,13 @@ We can also extract the segregation index values from our `segcetera` results, h
 indices_segcetera <-
   results_segcetera |>
   lapply(as.data.frame, what = "indices") |>
-  bind_rows(.id = "weighting") |>
+  bind_rows(.id = "kernel") |>
   filter(measure %in% c("dissimilarity", "information")) |>
   select(-variable, bw = band) |>
   mutate(value = round(value, 10)) |>
   pivot_wider(values_from = "value", names_from = "measure") |>
   rename(D = dissimilarity, H = information) |>
-  arrange(weighting, bw)
+  arrange(kernel, bw)
 ```
 
 Then we can join the results together and inspect the values calculated using the custom `R` functions and their `segcetera` counterparts:
@@ -416,7 +416,7 @@ Then we can join the results together and inspect the values calculated using th
 left_join(
   indices_R,
   indices_segcetera,
-  by = c("weighting", "bw"),
+  by = c("kernel", "bw"),
   suffix = c(".R", ".segcetera")
 ) |>
   relocate(D.segcetera, D.R, H.segcetera, H.R, .after = bw)

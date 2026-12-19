@@ -54,8 +54,8 @@ test_that("weighted ordinal memberships retain category-pair labels", {
     level = ordered(c("low", "high", "middle", "high"),
       levels = c("low", "middle", "high")))
   result <- seg(d, coords = c("x", "y"), variables = list(
-    ordinal = seg_ordinal(vars = "level", weights = "n"),
-    category = seg_categorical(vars = "level", weights = "n")),
+    ordinal = seg_ordinal(vars = "level", weight = "n"),
+    category = seg_categorical(vars = "level", weight = "n")),
     bands = c(0, 2), keep_contributions = TRUE)
   a <- result$analyses$ordinal
   expect_equal(a$indices$pairwise, result$analyses$category$indices$pairwise)

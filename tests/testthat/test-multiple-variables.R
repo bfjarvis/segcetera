@@ -67,10 +67,10 @@ test_that("categorical measures match independent formulas across spatial option
   d <- data.frame(x=runif(18),y=runif(18),a=rpois(18,4),b=rpois(18,6),c=rpois(18,3))
   variables <- list(first=seg_categorical(vars=c("a","b","c")),
                     second=seg_categorical(vars=c("a","b","c")))
-  for (neighborhood in c("radius","knn")) for (kernel in c("unweighted","biweight","inverse","exponential")) {
+  for (neighborhood in c("radius","knn")) for (kernel in c("uniform","biweight","inverse","exponential")) {
     bands <- if (neighborhood=="radius") c(0,.35,.8) else c(10,40,100)
     result <- seg(d, variables, coords=c("x","y"), bands=bands,
-                    neighbors=neighborhood, weighting=kernel, output="full")
+                    neighbors=neighborhood, kernel=kernel, output="full")
     for (band in seq_along(bands)) {
       reference <- categorical_reference(d[c("a","b","c")],
                                            result$analyses$first$env[[band]])
@@ -111,11 +111,11 @@ test_that("raw tied and weighted observations equal exact-value count input", {
   d <- data.frame(x=c(0,1,3,4),y=0,v=c(-3,-3,2,9),w=c(2,5,3,4))
   expanded <- d[rep(seq_len(nrow(d)),d$w),]
   counts <- cbind(a=ifelse(d$v==-3,d$w,0),b=ifelse(d$v==2,d$w,0),c=ifelse(d$v==9,d$w,0))
-  a <- seg(d,coords=c("x","y"),population="w",
+  a <- seg(d,coords=c("x","y"),weight="w",
              variables=list(v=seg_continuous(vars="v")),bands=c(0,2,10),output="full")
   b <- seg(expanded,coords=c("x","y"),variables=list(v=seg_continuous(vars="v")),
              bands=c(0,2,10))
-  c <- seg(cbind(d,counts),coords=c("x","y"),population="w",
+  c <- seg(cbind(d,counts),coords=c("x","y"),weight="w",
              variables=list(v=seg_continuous(vars=c("a","b","c"),scores=c(-3, -3+5,9),
                summary=list(probs=c(.25,.5,.75)))),
              bands=c(0,2,10))
@@ -126,7 +126,7 @@ test_that("raw tied and weighted observations equal exact-value count input", {
   expect_equal(unname(a$analyses$v$env[[1]][1,]), c(1, 0))
   permutation <- c(4,2,1,3)
   changed <- d[permutation,]; changed$v <- exp(changed$v)
-  r <- seg(changed,coords=c("x","y"),population="w",
+  r <- seg(changed,coords=c("x","y"),weight="w",
              variables=list(v=seg_continuous(vars="v")),bands=c(0,2,10))
   expect_equal(a$analyses$v$indices,r$analyses$v$indices,tolerance=1e-12,
                ignore_attr=TRUE)
@@ -244,7 +244,7 @@ test_that("mixed SF results, compact output, and search backends work together",
 test_that("populations, omissions, constants, and invalid specifications are explicit", {
   d <- data.frame(x=1:4,y=0,a=c(2,0,4,1),b=c(0,5,2,4),v=c(1,NA,1,1),pop=10)
   variables <- list(g=seg_categorical(vars=c("a","b")),v=seg_continuous(vars="v",na.action="omit"))
-  r <- seg(d,coords=c("x","y"),population="pop",variables=variables,bands=2,output="full")
+  r <- seg(d,coords=c("x","y"),weight="pop",variables=variables,bands=2,output="full")
   expect_true(all(is.na(as.data.frame(r,variables="v")$value)))
   expect_equal(r$analyses$v$status, c("2"="constant"))
   expect_equal(r$population,d$pop)
@@ -259,7 +259,7 @@ test_that("populations, omissions, constants, and invalid specifications are exp
   expect_error(seg(d,coords=c("x","y"),variables=list(v=seg_ordinal(vars="a")),bands=2),"ordered")
   expect_error(seg(d,coords=c("x","y"),variables=list(v=seg_continuous(vars="a")),bands=2,
                      measures="unknown"),"Unknown")
-  env <- seg(d,coords=c("x","y"),population="pop",variables=variables,bands=2,output="localenv")
+  env <- seg(d,coords=c("x","y"),weight="pop",variables=variables,bands=2,output="localenv")
   expect_error(as.data.frame(env),"not calculated")
 })
 
@@ -271,7 +271,7 @@ test_that("kNN reaches 100 eligible people rather than stopping at 100 residents
                     income=seg_continuous(vars="income",na.action="omit",
                       summary=list(type="quantiles",probs=c(.1,.5,.9))))
   r <- seg(d,coords=c("x","y"),variables=variables,neighbors="knn",
-             bands=100,weighting="unweighted",scope="overall",output="full")
+             bands=100,kernel="uniform",scope="overall",output="full")
   expect_equal(unname(r$analyses$income$env[[1]][1,]),
                (c(10,50,90)-.5)/128)
   for (name in names(variables)) {
@@ -282,7 +282,7 @@ test_that("kNN reaches 100 eligible people rather than stopping at 100 residents
   income_only <- seg(adults,coords=c("x","y"),neighbors="knn",bands=100,
                        variables=list(income=seg_continuous(vars="income",
                          summary=list(type="quantiles",probs=c(.1,.5,.9)))),
-                       weighting="unweighted",scope="overall")
+                       kernel="uniform",scope="overall")
   expect_equal(r$analyses$income$indices,income_only$analyses$income$indices,
                tolerance=1e-12)
   expect_equal(r$diagnostics$focal_searches,nrow(d))
@@ -296,20 +296,20 @@ test_that("aggregate kNN populations and boundary fractions are variable-specifi
   vars <- list(race=seg_categorical(vars=c("race_a","race_b")),
                 income=seg_continuous(representation = "intervals", vars=c("income_low","income_high"),
                                      summary=list(probs=5/12)))
-  for (kernel in c("unweighted","biweight","inverse","exponential")) {
+  for (kernel in c("uniform","biweight","inverse","exponential")) {
     r <- seg(d,coords=c("x","y"),variables=vars,neighbors="knn",bands=c(7,20),
-               weighting=kernel,output="full")
+               kernel=kernel,output="full")
     for (name in names(vars)) {
       alone <- seg(d,coords=c("x","y"),variables=vars[name],neighbors="knn",
-                     bands=c(7,20),weighting=kernel,output="full")
+                     bands=c(7,20),kernel=kernel,output="full")
       expect_equal(r$analyses[[name]],alone$analyses[[name]],tolerance=1e-12)
       expect_equal(r$analyses[[name]]$knn$min_population,c(7,20),tolerance=1e-12)
       expect_equal(r$analyses[[name]]$knn$max_population,c(7,20),tolerance=1e-12)
     }
     brute <- seg(d,coords=c("x","y"),variables=vars,neighbors="knn",bands=c(7,20),
-                   weighting=kernel,output="full",search="brute")
+                   kernel=kernel,output="full",search="brute")
     expect_equal(r$analyses,brute$analyses,tolerance=1e-12)
-    if (kernel=="unweighted") {
+    if (kernel=="uniform") {
       # At location 1, race selects its 10 residents plus half of location 2;
       # income skips location 1 and selects 10 + 4 + 6 eligible people.
       expect_equal(unname(r$analyses$race$env[[2]][1,]),c(9,11)/20)
@@ -354,13 +354,13 @@ test_that("fractional kNN boundaries do not expand the kernel radius through rou
   xy <- cbind(x=0:2,y=0)
   counts <- cbind(a=c(1,0,2),b=c(0,3,4))
   coordinate_input <- seg(xy, variables = list(groups = seg_categorical(vars = seq_len(ncol(counts)))), data = counts,neighbors="knn",bands=3,
-                   weighting="exponential",output="full")
+                   kernel="exponential",output="full")
   # Location 1 selects itself and 2/3 of location 2, with radius 1.
   expected <- c(1,2*exp(-1/(1+sqrt(.Machine$double.eps))))
   expect_equal(unname(coordinate_input$analyses$groups$env[[1]][1,]),expected/sum(expected),tolerance=1e-12)
   d <- data.frame(xy,counts)
   multi <- seg(d,coords=c("x","y"),neighbors="knn",bands=3,
-                  weighting="exponential",output="full",
+                  kernel="exponential",output="full",
                   variables=list(g=seg_categorical(vars=c("a","b"))))
   expect_equal(unname(multi$analyses$g$env[[1]][1,]),expected/sum(expected),
                tolerance=1e-12)

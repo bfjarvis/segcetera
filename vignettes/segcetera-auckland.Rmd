@@ -221,7 +221,7 @@ auck_spseg_bw <- seg(
   variables = variables,
   bands = bws,
   surface = 'raw',
-  weighting = 'biweight',
+  kernel = 'biweight',
   power = 3,
   neighbors = "radius",
   measures = "all",
@@ -250,14 +250,14 @@ auck_ind_bw |>
   theme(aspect.ratio = 1)
 ```
 
-The default uses biweights. We can also try the unweighted approach:
+The default uses biweights. We can also try the uniform approach:
 
 ```{r bandwidth-curve-unweighted}
 seg(
   auck[, c("Korean", "Non_Korean")],
   variables = variables,
   bands = bws,
-  weighting = 'unweighted',
+  kernel = 'uniform',
   neighbors = "radius",
   measures = "all",
   output = "full"

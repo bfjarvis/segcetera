@@ -14,7 +14,7 @@ test_that("count preparation is reused during population inference", {
     "populations differ")
   expect_identical(calls, 2L)
   calls <- 0L
-  result <- seg(d, specs, coords = c("x", "y"), population = rep(4, 3),
+  result <- seg(d, specs, coords = c("x", "y"), weight = rep(4, 3),
     bands = 0, output = "full")
   expect_identical(calls, 2L)
   expect_equal(result$analyses$first$definition$eligible_population, 8)
@@ -30,14 +30,14 @@ test_that("case preparation resolves each supplied weight vector once", {
     calls <<- calls + 1L
     original(...)
   }, .package = "segcetera")
-  result <- seg(d, list(g = seg_categorical("g", weights = "w")),
-    coords = c("x", "y"), population = d$w, case = "year", bands = 1)
+  result <- seg(d, list(g = seg_categorical("g", weight = "w")),
+    coords = c("x", "y"), weight = d$w, case = "year", bands = 1)
   expect_identical(calls, 2L)
   expect_equal(vapply(result$cases, function(z)
     z$analyses$g$definition$eligible_population, numeric(1)), c(`1` = 6, `2` = 15))
   for (invalid in list(c(1, NA, 1, 1, 1, 1), rep(-1, 6), rep(Inf, 6), 1:2)) {
     expect_error(seg(d,
-      list(g = seg_categorical("g", weights = invalid)),
+      list(g = seg_categorical("g", weight = invalid)),
       coords = c("x", "y"), case = "year", bands = 1), "Population weights")
   }
 })

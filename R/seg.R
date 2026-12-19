@@ -1,10 +1,14 @@
-#' Spatial and Network Segregation Measures
+#' Conventional, Spatial and Network Segregation Measures
 #'
-#' Calculates spatial segregation measures from point coordinates or [sf::sf]
-#' geometries, or a supplied network, using local population environments.
+#' Measures segregation across organizational units, spatial neighborhoods or a network.
+#'
+#' Without coordinates, geometry or a network, each row of a count table
+#' defines a unit. Use `unit` to group individual records or long-form counts.
+#' Each unit's observed distribution is its local environment, reported at
+#' `band = 0`. No neighbor search or distance weighting is needed.
 #'
 #' `seg()` is the primary interface for the package. Local environments
-#' and segregation indices are produced by a unified C++ engine. The default
+#' and segregation indices are produced by a unified C++ engine. The default spatial
 #' calculation uses normalized biweight local environments with `power = 3`
 #' and radius neighborhoods.
 #'
@@ -15,7 +19,7 @@
 #' include a `site` vector mapping their rows to the returned site geometries,
 #' coordinates, and local results.
 #'
-#' By default, `seg()` returns indices over default distance bands. These
+#' For spatial input, `seg()` returns indices over default distance bands. These
 #' default bands are distance quantiles from a reproducible population-weighted
 #' sample of support points; see [seg_default_bands()] for the quantile defaults.
 #' If `output = "indices"`, coordinates, input data, and local environments
@@ -55,7 +59,8 @@
 #' zero. This avoids artificial perturbation of the data and prevents
 #' `0 * log(0)` from producing `NaN`.
 #'
-#' @param x A numeric matrix or data frame with two coordinate columns, or
+#' @param x A matrix or data frame of observations or counts, two coordinate
+#'   columns paired with separate `data`, or
 #'   an object of class [sf::sf]. Polygon inputs use representative points
 #'   selected by `polygon_points` as focal coordinates. With `variables`, a plain
 #'   data frame may contain both attributes and the columns selected by `coords`.
@@ -64,9 +69,15 @@
 #'   This may contain category memberships, observed
 #'   numerical values, and counts selected by the specifications. If omitted,
 #'   attributes come from `x` (excluding sf geometry).
+#' @param unit Optional column name or position identifying organizational units
+#'   in a plain table. Required for individual records and long-form counts
+#'   without spatial or network information. Specify frequencies with `weight`
+#'   in `seg()` or a variable specification. Units are grouped in
+#'   first-appearance order within each case. Omit for one count row per unit.
 #' @param case Optional single column name or position identifying repeated
-#'   measurements on common geography. Each case has its own population,
-#'   distributions, and normalizers; searches are shared across cases. Support
+#'   measurements. Conventional cases can contain different sets of units.
+#'   Each case has its own population, distributions, and normalizers.
+#'   Spatial and network cases share searches on common support. Support
 #'   rows are matched by exact geometry, coordinates, or network node.
 #'   Network input uses the node together with any supplied geometry/coordinates.
 #'   Repeated rows at a location are combined within each case;
@@ -80,12 +91,15 @@
 #'   "exposure", "information", "diversity", "dissimilarity", or "square_root".
 #'   `"all"` includes all five families. Aliases `"relative_diversity"` and
 #'   `"variance_ratio"` select diversity.
-#' @param bands Neighborhood thresholds. With `neighbors = "radius"`, these
+#' @param bands Neighborhood thresholds. Omit for conventional units (band zero).
+#'   With `neighbors = "radius"`, these
 #'   are distance bandwidths in the units of `x`. With `neighbors = "knn"`,
 #'   these are population-count thresholds. If omitted for radius
 #'   neighborhoods, [seg_default_bands()] is used.
-#' @param weighting Spatial weighting scheme used within each neighborhood.
-#'   One of "biweight", "unweighted", "inverse", or "exponential".
+#' @param kernel Distance kernel: "biweight" (default), "uniform", "inverse",
+#'   or "exponential". The uniform kernel gives every selected observation
+#'   the same distance multiplier, retaining observation weights and any
+#'   fractional inclusion at the kNN boundary.
 #' @param power Power parameter for the biweight and inverse-distance
 #'   weighting schemes.
 #' @param normalize Logical. If `TRUE`, distances are divided by the
@@ -168,9 +182,9 @@
 #'   Retention memory grows with locations, bands, requested scalar measures,
 #'   and group pairs; each enabled option stores its own arrays.
 #'   Both retention options can be overridden per variable, including by `FALSE`.
-#' @param verbose Logical. If `TRUE`, report preparation messages and computation
-#'   progress in 10% increments, based on completed spatial locations across all
-#'   cases. Locations with repeated observations share one progress step.
+#' @param verbose Logical. If `TRUE`, report computation progress in 10% increments
+#'   by shared spatial location or network site, or by unit per variable and
+#'   case for conventional segregation.
 #' @param variables Column names for a single categorical variable, or a uniquely
 #'   named list of [seg_variables] specifications. A single column name is
 #'   interpreted as observed category memberships; two or more column
@@ -196,8 +210,7 @@
 #'   Grid surfaces use grid-cell centers; their polygon-allocation and interior
 #'   fallback rules are independent of this option. Point inputs and network
 #'   shortest-path distances are unaffected. Stored polygon geometry is preserved.
-#' @param network Optional [seg_network()] specification. If omitted,
-#'   neighborhoods use Euclidean distances. Supplying a network uses shortest
+#' @param network Optional [seg_network()] specification. Supplying a network uses shortest
 #'   paths exclusively, regardless of any geometry. Network calculations require
 #'   explicit `bands` and `surface = "raw"`; `search = "auto"` selects boost,
 #'   which can also be chosen explicitly. Radius bands
@@ -207,9 +220,10 @@
 #'   reference distribution still includes all supplied observations.
 #' @param node_id Single attribute column name or position mapping each
 #'   observation to a network node. Required with `network`; otherwise omit.
-#' @param population Default population-weight column or numeric vector for
-#'   observed-value specifications.
-#'   Descriptor `weights` override it; count specifications use their row totals.
+#' @param weight Column name or numeric vector of finite, nonnegative observation
+#'   weights, such as survey weights or frequencies. A variable-specific
+#'   `weight` overrides this default. Count columns supply their own totals.
+#'   Conventional microdata default to one per row independently for each variable.
 #'   kNN defaults to one per observed-value row and selects each variable's
 #'   own eligible population after omissions. For radius neighborhoods,
 #'   consistent count/weight totals can supply the default; specify this
@@ -262,6 +276,13 @@
 #'   [as.data.frame.seg_result()]
 #'
 #' @examples
+#' schools <- data.frame(A = c(8, 2), B = c(2, 8))
+#' seg(schools, c("A", "B"))
+#' students <- data.frame(school = c(1, 1, 2, 2), group = c("A", "B", "A", "B"))
+#' seg(students, "group", unit = "school")
+#' students$n <- c(8, 2, 2, 8)
+#' seg(students, "group", unit = "school", weight = "n")
+#'
 #' data(seg_data)
 #' xy <- as.matrix(expand.grid(x = seq(0.5, 9.5), y = seq(0.5, 9.5)))
 #' variables <- list(ethnicity = seg_categorical(vars = c("A1", "A2")))
@@ -292,10 +313,10 @@ seg <- function(
   coords = NULL,
   data = NULL,
   case = NULL,
-  population = NULL,
+  weight = NULL,
   measures = "all",
   bands = NULL,
-  weighting = c("biweight", "unweighted", "inverse", "exponential"),
+  kernel = c("biweight", "uniform", "inverse", "exponential"),
   power = 3,
   normalize = TRUE,
   neighbors = c("radius", "knn"),
@@ -311,6 +332,7 @@ seg <- function(
   network = NULL,
   node_id = NULL,
   polygon_points = c("point_on_surface", "centroid"),
+  unit = NULL,
   ...
 ) {
   if (missing(variables)) {
@@ -347,10 +369,14 @@ seg <- function(
   search <- match.arg(search, c("auto", "brute", "boost", "grid"))
   if (!is.null(grid_size) && !search %in% c("auto", "grid"))
     stop("'grid_size' requires search = 'auto' or 'grid'", call. = FALSE)
-  weighting <- match.arg(weighting, c("biweight", "unweighted", "inverse", "exponential"))
+  default_kernel <- missing(kernel)
+  kernel <- match.arg(kernel, c("biweight", "uniform", "inverse", "exponential"))
   surface <- match.arg(surface, c("raw", "grid", "pycno"))
   polygon_points <- match.arg(polygon_points)
   relational <- !is.null(network)
+  conventional <- !relational && !inherits(x, "sf") && is.null(coords) && is.null(data)
+  if (!is.null(unit) && !conventional)
+    stop("Use 'unit' with a single table without coordinates, geometry or network", call. = FALSE)
   if (relational && surface != "raw")
     stop("Network input requires surface = 'raw'", call. = FALSE)
   scope <- match.arg(scope, c("both", "overall", "pairwise"))
@@ -368,7 +394,29 @@ seg <- function(
   if (!is.logical(normalize) || length(normalize) != 1L || is.na(normalize))
     stop("'normalize' must be TRUE or FALSE", call. = FALSE)
   prepared_network <- NULL
-  if (relational) {
+  if (conventional) {
+    if (!is.null(node_id)) stop("'node_id' requires a network", call. = FALSE)
+    if (is.null(unit) && any(vapply(variables, function(z) is.null(z$counts), logical(1))))
+      stop("Supply 'unit' for individual or long-form records, or specify 'coords' or a network", call. = FALSE)
+    if ((!is.null(bands) && !identical(bands, 0) && !identical(bands, 0L)) ||
+        neighbors != "radius" || search != "auto" || !is.null(grid_size) ||
+        surface != "raw" || (!default_kernel && kernel != "uniform"))
+      stop("Conventional units require band zero and no spatial kernel, search or surface options", call. = FALSE)
+    checked <- list(data = as.data.frame(x), crs = sf::st_crs(NA_character_))
+    if (!nrow(checked$data)) stop("Supply at least one observation", call. = FALSE)
+    if (!is.null(unit)) {
+      if (length(unit) != 1L) stop("Select one 'unit' column", call. = FALSE)
+      ids <- .seg_select(checked$data, unit)[[1L]]
+      if (!is.atomic(ids) || !is.null(dim(ids)) || anyNA(ids) ||
+          (is.numeric(ids) && any(!is.finite(ids))) || any(!nzchar(as.character(ids))))
+        stop("Unit IDs must be nonmissing, nonempty finite values", call. = FALSE)
+    }
+    bands <- 0
+    kernel <- "uniform"
+    search <- "none"
+    message(if (is.null(unit)) "Conventional segregation: each count row is a separate unit."
+            else "Conventional segregation: grouping records by unit.")
+  } else if (relational) {
     if (search == "auto" && is.null(grid_size)) search <- "boost"
     if (search != "boost") stop("Network input requires search = 'boost'", call. = FALSE)
     if (is.null(bands)) stop("Supply explicit 'bands' for network neighborhoods", call. = FALSE)
@@ -378,14 +426,14 @@ seg <- function(
     if (!is.null(node_id)) stop("'node_id' requires a network", call. = FALSE)
     checked <- .seg_geometry(x, data, coords, polygon_points)
   }
-  supplied_population <- !is.null(population)
+  supplied_population <- !is.null(weight)
   # Normalize row-aligned inputs and data-independent options once. Case slices
   # and surface recompilation reuse these validated values.
   n <- nrow(checked$data)
-  if (supplied_population) population <- .seg_mass(population, checked$data, n)
+  population <- if (supplied_population) .seg_mass(weight, checked$data, n)
   valid_measures <- c("exposure", "information", "diversity", "dissimilarity", "square_root")
   variables <- lapply(variables, function(spec) {
-    if (!is.null(spec$weights)) spec$weights <- .seg_mass(spec$weights, checked$data, n)
+    if (!is.null(spec$weight)) spec$weight <- .seg_mass(spec$weight, checked$data, n)
     selected <- .seg_or_default(spec$measures, measures)
     selected[selected %in% c("relative_diversity", "variance_ratio")] <- "diversity"
     if (!is.character(selected) || !length(selected) || anyNA(selected) ||
@@ -400,16 +448,31 @@ seg <- function(
     list(list(checked = checked, variables = variables, population = population,
               nodes = if (relational) prepared_network$graph$node))
   } else case_info$inputs
-  layout <- .seg_site_layout(inputs)
+  if (!conventional) layout <- .seg_site_layout(inputs)
   prepared_cases <- lapply(seq_along(inputs), function(k) {
     input <- inputs[[k]]
     prepared <- tryCatch(.seg_prepare_population(input$checked, input$variables,
-      input$population, neighbors, relational), error = function(e) {
+      input$population, neighbors, relational, conventional), error = function(e) {
         if (is.null(case_info)) stop(e)
         stop("Case '", as.character(case_info$ids[k]), "': ", conditionMessage(e),
              call. = FALSE)
       })
-    prepared <- .seg_align_sites(prepared, layout$positions[[k]], layout)
+    if (conventional) {
+      if (!is.null(unit)) {
+        labels <- if (is.null(case_info)) ids else ids[input$rows]
+        units <- unique(labels)
+        prepared <- .seg_align_sites(prepared, match(labels, units),
+          list(n = length(units), crs = checked$crs))
+        prepared$unit <- units
+      }
+      if (!supplied_population) {
+        masses <- lapply(prepared$compiled, `[[`, "mass")
+        prepared$population <- if (all(vapply(masses, identical, logical(1), masses[[1L]])))
+          masses[[1L]]
+      }
+    } else {
+      prepared <- .seg_align_sites(prepared, layout$positions[[k]], layout)
+    }
     if (surface != "raw") {
       if (neighbors == "knn" && !supplied_population)
         prepared$population <- prepared$compiled[[1L]]$mass
@@ -438,7 +501,7 @@ seg <- function(
     prepared_network$graph$node <- layout$nodes
     prepared_network$ids <- prepared_network$graph$labels[layout$nodes + 1L]
   }
-  population <- Reduce(`+`, lapply(prepared_cases, `[[`, "population"))
+  if (!conventional) population <- Reduce(`+`, lapply(prepared_cases, `[[`, "population"))
   compiled <- do.call(c, lapply(prepared_cases, `[[`, "compiled"))
   flat_variables <- do.call(c, lapply(prepared_cases, `[[`, "variables"))
   if (!is.null(case_info)) {
@@ -467,7 +530,7 @@ seg <- function(
              ", below the requested kNN threshold ", format(max(bands)), call. = FALSE)
     }
   }
-  if (verbose) message("Calculating ", length(compiled), " variables with shared neighborhood searches")
+  if (verbose && !conventional) message("Calculating ", length(compiled), " variables with shared neighborhood searches")
   grid <- NULL
   selection <- NULL
   if (search %in% c("auto", "grid")) {
@@ -482,7 +545,7 @@ seg <- function(
     grid <- chosen$grid
     selection <- chosen$selection
   }
-  if (verbose) message("Using ", search, " neighborhood search")
+  if (verbose && !conventional) message("Using ", search, " neighborhood search")
   compiled <- Map(function(config, spec) {
     config$settings <- list(scope = .seg_or_default(spec$scope, scope),
       output = .seg_or_default(spec$output, output),
@@ -490,28 +553,28 @@ seg <- function(
       keep_contributions = .seg_or_default(spec$keep_contributions, keep_contributions))
     config
   }, compiled, flat_variables)
-  if (verbose) message("Processing ", length(population), " locations across ",
+  if (verbose && !conventional) message("Processing ", length(population), " locations across ",
                        length(prepared_cases), " case(s)")
   engine <- .seg_engine_cpp(.seg_or_default(checked$coords, matrix(numeric(), 0L, 2L)),
                          compiled, as.numeric(bands),
                          power,
-                         match(weighting, c("unweighted", "biweight",
+                         match(kernel, c("uniform", "biweight",
                                             "inverse", "exponential")) - 1L,
                          normalize,
                          match(neighbors, c("radius", "knn")) - 1L,
-                         match(search, c("boost", "brute", "grid")) - 1L,
+                         match(search, c("boost", "brute", "grid", "none")) - 1L,
                          if (relational) prepared_network$graph else list(), grid,
                          verbose = verbose)
   .seg_prepare_result(engine, prepared_cases, compiled,
-    settings = list(bands = as.numeric(bands), weighting = weighting, power = power,
+    settings = list(bands = as.numeric(bands), kernel = kernel, power = power,
       normalize = normalize, surface = surface, output = output,
       keep_scores = keep_scores, keep_contributions = keep_contributions,
       polygon_points = polygon_points,
-      neighbors = list(type = neighbors, values = bands,
-        space = if (relational) "network" else "euclidean",
-        units = if (neighbors == "knn") "population" else
+      neighbors = list(type = if (conventional) "unit" else neighbors, values = bands,
+        space = if (conventional) "conventional" else if (relational) "network" else "euclidean",
+        units = if (conventional) NULL else if (neighbors == "knn") "population" else
           if (relational) prepared_network$summary$units else "distance",
-        distance_units = if (relational) prepared_network$summary$units else "coordinate",
+        distance_units = if (conventional) NULL else if (relational) prepared_network$summary$units else "coordinate",
         population = if (neighbors == "knn") "variable" else NULL,
         engine = search, selection = selection, scope = scope)),
     case_info = case_info, network = prepared_network, call = call)
@@ -519,21 +582,21 @@ seg <- function(
 
 # Prepares one population for seg(). Weights and measure selections
 # arrive validated; case-specific totals and inferred populations are checked here.
-.seg_prepare_population <- function(checked, variables, population, neighbors, relational) {
+.seg_prepare_population <- function(checked, variables, population, neighbors, relational, conventional) {
   counts <- lapply(variables, function(spec) {
     if (!is.null(spec$counts)) .seg_counts(spec, checked$data)
   })
   if (is.null(population)) {
-    candidates <- if (neighbors == "radius" && !relational) {
+    candidates <- if (neighbors == "radius" && !relational && !conventional) {
       Map(function(spec, count) {
-        if (!is.null(count)) rowSums(count) else spec$weights
+        if (!is.null(count)) rowSums(count) else spec$weight
       }, variables, counts)
     } else list()
     candidates <- Filter(Negate(is.null), candidates)
     population <- if (length(candidates)) candidates[[1L]] else rep(1, nrow(checked$data))
     if (!all(vapply(candidates, function(z) isTRUE(all.equal(z, population,
                          check.attributes = FALSE)), logical(1)))) {
-      stop("Variable populations differ; supply the common neighborhood 'population' explicitly",
+      stop("Variable populations differ; supply the common neighborhood 'weight' explicitly",
            call. = FALSE)
     }
   }

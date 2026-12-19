@@ -14,7 +14,7 @@ test_that("segcetera returns S3 index results by default", {
   expect_null(result$coords)
   expect_null(result$data)
   expect_null(result$analyses$groups$env)
-  expect_equal(result$bands, seg_default_bands(toy$coords, population = rowSums(toy$values)))
+  expect_equal(result$bands, seg_default_bands(toy$coords, weight = rowSums(toy$values)))
   expect_length(result$analyses$groups$indices$overall$d, length(result$bands))
 })
 
@@ -82,14 +82,14 @@ test_that("weighting schemes behave as expected for coordinates", {
                    ncol = 2, byrow = TRUE)
   colnames(values) <- c("a", "b")
 
-  unweighted <- seg(coords, variables = list(groups = seg_categorical(vars = seq_len(ncol(values)))), data = values, weighting = "unweighted", bands = 1,
+  uniform <- seg(coords, variables = list(groups = seg_categorical(vars = seq_len(ncol(values)))), data = values, kernel = "uniform", bands = 1,
                       output = "localenv")
-  expect_equal(unweighted$analyses$groups$env[[1]][1, ], c(a = .5, b = .5))
-  expect_equal(unweighted$analyses$groups$env[[1]][3, ], c(a = 1, b = 0))
+  expect_equal(uniform$analyses$groups$env[[1]][1, ], c(a = .5, b = .5))
+  expect_equal(uniform$analyses$groups$env[[1]][3, ], c(a = 1, b = 0))
 
-  inverse <- seg(coords, variables = list(groups = seg_categorical(vars = seq_len(ncol(values)))), data = values, weighting = "inverse", bands = 2,
+  inverse <- seg(coords, variables = list(groups = seg_categorical(vars = seq_len(ncol(values)))), data = values, kernel = "inverse", bands = 2,
                    power = 2, output = "localenv")
-  exponential <- seg(coords, variables = list(groups = seg_categorical(vars = seq_len(ncol(values)))), data = values, weighting = "exponential", bands = 2,
+  exponential <- seg(coords, variables = list(groups = seg_categorical(vars = seq_len(ncol(values)))), data = values, kernel = "exponential", bands = 2,
                        output = "localenv")
   expect_false(isTRUE(all.equal(inverse$analyses$groups$env, exponential$analyses$groups$env)))
 })
@@ -549,7 +549,7 @@ test_that("kNN uses count-based thresholds with fractional boundary units", {
                    dimnames = list(NULL, c("a", "b")))
 
   result <- seg(coords, variables = list(groups = seg_categorical(vars = seq_len(ncol(values)))), data = values, bands = c(5, 15), neighbors = "knn",
-                  weighting = "unweighted", normalize = FALSE,
+                  kernel = "uniform", normalize = FALSE,
                   output = "localenv")
 
   expect_equal(result$neighbors$type, "knn")
@@ -573,10 +573,10 @@ test_that("brute force search matches Boost search", {
   expect_equal(radius_brute$analyses$groups$indices, radius_tree$analyses$groups$indices, tolerance = 1e-12)
 
   knn_tree <- seg(toy$coords, variables = list(groups = seg_categorical(vars = seq_len(ncol(toy$values)))), data = toy$values, bands = c(10, 25),
-                    neighbors = "knn", weighting = "unweighted",
+                    neighbors = "knn", kernel = "uniform",
                     normalize = FALSE, search = "boost", output = "full")
   knn_brute <- seg(toy$coords, variables = list(groups = seg_categorical(vars = seq_len(ncol(toy$values)))), data = toy$values, bands = c(10, 25),
-                     neighbors = "knn", weighting = "unweighted",
+                     neighbors = "knn", kernel = "uniform",
                      normalize = FALSE, search = "brute", output = "full")
 
   expect_equal(knn_brute$neighbors$engine, "brute")

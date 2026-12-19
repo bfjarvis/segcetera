@@ -6,10 +6,10 @@ score_example <- function(neighbors = "radius", ...) {
   seg(d, coords = c("x", "y"), variables = list(
     category = seg_categorical(vars = vars),
     ordinal = seg_ordinal(vars = vars),
-    exact = seg_continuous(vars = "income", weights = rowSums(d[vars])),
+    exact = seg_continuous(vars = "income", weight = rowSums(d[vars])),
     intervals = seg_continuous(vars = vars, representation = "intervals",
       summary = list(probs = c(.35, .65)))),
-    population = rowSums(d[vars]), neighbors = neighbors,
+    weight = rowSums(d[vars]), neighbors = neighbors,
     bands = if (neighbors == "radius") c(0, 2.5) else c(5, 12), ...)
 }
 

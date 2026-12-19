@@ -13,7 +13,7 @@ run_reference_summary <- function(summary) {
       vars = c("value_10", "value_20", "value_30", "value_40"),
       scores = c(10, 20, 30, 40), summary = summary
     )),
-    coords = c("x", "y"), bands = 0, weighting = "unweighted",
+    coords = c("x", "y"), bands = 0, kernel = "uniform",
     output = "full"
   )
 }
@@ -66,7 +66,7 @@ test_that("interval populations split proportionally across requested rank bins"
   warning_messages <- character()
   result <- withCallingHandlers(
     seg(d, specs, coords = c("x", "y"), bands = c(0, 2),
-      weighting = "unweighted", output = "full"),
+      kernel = "uniform", output = "full"),
     warning = function(w) {
       warning_messages <<- c(warning_messages, conditionMessage(w))
       invokeRestart("muffleWarning")
@@ -123,7 +123,7 @@ test_that("fractional interval allocation handles few and one populated bins", {
     seg(d, list(income = seg_continuous(
       representation = "intervals", vars = c("a", "b", "c", "d"),
       summary = list(type = "shares", probs = c(0.25, 0.5, 0.75))
-    )), coords = c("x", "y"), bands = 0, weighting = "unweighted",
+    )), coords = c("x", "y"), bands = 0, kernel = "uniform",
     output = "full")
   }
 
@@ -177,7 +177,7 @@ test_that("interval summary grids leave full continuous scalar indices unchanged
       summary = list(type = "shares", probs = c(0.2, 0.8)))
   )
   result <- suppressWarnings(seg(d, variables, coords = c("x", "y"),
-    bands = c(0, 2), weighting = "unweighted", output = "full"))
+    bands = c(0, 2), kernel = "uniform", output = "full"))
   scalar_names <- c("d", "h", "r", "s")
   expect_equal(result$analyses$quartiles$indices$overall[scalar_names],
     result$analyses$custom$indices$overall[scalar_names], tolerance = 1e-12)
@@ -195,7 +195,7 @@ test_that("summary grids do not change continuous scalar indices or search count
       summary = list(type = "shares", probs = c(0.2, 0.8)))
   )
   result <- seg(d, specs, coords = c("x", "y"), bands = c(0, 2),
-    weighting = "unweighted", output = "full")
+    kernel = "uniform", output = "full")
   scalar_names <- c("d", "h", "r", "s")
   reference <- result$analyses$default
   for (name in names(specs)[-1]) {
@@ -207,11 +207,11 @@ test_that("summary grids do not change continuous scalar indices or search count
   expect_equal(result$diagnostics$focal_searches, nrow(d))
 
   exposure_only <- seg(d, list(income = specs$median), coords = c("x", "y"),
-    bands = c(0, 2), weighting = "unweighted", measures = "exposure",
+    bands = c(0, 2), kernel = "uniform", measures = "exposure",
     output = "full")
   expect_equal(as.data.frame(exposure_only, what = "exposure"),
     as.data.frame(seg(d, list(income = specs$median), coords = c("x", "y"),
-      bands = c(0, 2), weighting = "unweighted", output = "full"),
+      bands = c(0, 2), kernel = "uniform", output = "full"),
       what = "exposure"))
 })
 
@@ -223,12 +223,12 @@ test_that("individual and count inputs give the same local and grouped summaries
   )
   individual <- seg(people, list(income = seg_continuous(vars = "income",
     summary = list(type = "quantiles", probs = 0.5, mean_rank = TRUE))),
-    coords = c("x", "y"), bands = 0, weighting = "unweighted", output = "full")
+    coords = c("x", "y"), bands = 0, kernel = "uniform", output = "full")
   aggregate <- seg(counts, list(income = seg_continuous(
     vars = c("value_10", "value_20", "value_30", "value_40"),
     scores = c(10, 20, 30, 40),
     summary = list(type = "quantiles", probs = 0.5, mean_rank = TRUE)
-  )), coords = c("x", "y"), bands = 0, weighting = "unweighted", output = "full")
+  )), coords = c("x", "y"), bands = 0, kernel = "uniform", output = "full")
   expect_equal(individual$analyses$income$env[[1]],
     aggregate$analyses$income$env[[1]], tolerance = 1e-12)
   expect_equal(individual$analyses$income$rank_summary[[1]],
@@ -243,10 +243,10 @@ test_that("radius and kNN summaries agree with the brute search reference", {
   for (neighborhood in c("radius", "knn")) {
     bands <- if (neighborhood == "radius") c(1, 4) else c(2, 4)
     args <- list(x = d, variables = list(income = seg_continuous(
-      vars = "income", weights = "weight",
+      vars = "income", weight = "weight",
       summary = list(type = "quantiles", probs = c(0.25, 0.5, 0.75),
         mean_rank = TRUE))), coords = c("x", "y"), bands = bands,
-      neighbors = neighborhood, weighting = "unweighted", output = "full")
+      neighbors = neighborhood, kernel = "uniform", output = "full")
     fast <- do.call(seg, args)
     args$search <- "brute"
     reference <- do.call(seg, args)

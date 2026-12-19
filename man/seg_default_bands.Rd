@@ -7,7 +7,7 @@
 seg_default_bands(
   x,
   coords = NULL,
-  population = NULL,
+  weight = NULL,
   n = 500,
   probs = c(0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5),
   polygon_points = c("point_on_surface", "centroid")
@@ -21,7 +21,7 @@ representative locations selected by `polygon_points`.}
 \item{coords}{Two coordinate column names or positions for a data frame.
 Omit for sf input or a two-column coordinate matrix.}
 
-\item{population}{Optional population-weight column name or numeric vector.
+\item{weight}{Optional observation-weight column name or numeric vector.
 Defaults to one per support point. For aggregated variables, supply the
 relevant count totals. At least one weight must be positive.}
 
@@ -48,7 +48,7 @@ sites before sampling, summing their population weights.
 }
 \examples{
 points <- data.frame(x = 1:10, y = 0, residents = 1:10)
-seg_default_bands(points, coords = c("x", "y"), population = "residents")
+seg_default_bands(points, coords = c("x", "y"), weight = "residents")
 }
 \seealso{
 [seg()]

@@ -2,7 +2,7 @@ output_example <- function(variables, ...) {
   d <- data.frame(x = 1:4, y = 0, a = c(4, 2, 1, 0), b = c(0, 2, 3, 4),
     c = c(1, 1, 1, 1), value = c(1, 2, 5, 10))
   seg(d, variables, coords = c("x", "y"), bands = c(0, 2.5),
-    population = rowSums(d[c("a", "b", "c")]), ...)
+    weight = rowSums(d[c("a", "b", "c")]), ...)
 }
 
 test_that("variable settings inherit global defaults and override explicitly", {

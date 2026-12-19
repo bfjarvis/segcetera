@@ -13,10 +13,10 @@ test_that("polygon representatives default to interior points with a centroid op
   x <- polygon_point_fixture()
   variables <- list(group = seg_categorical(vars = c("A", "B")))
   run <- function(points) seg(x, variables, polygon_points = points,
-    bands = 4.5, weighting = "unweighted", output = "full")
+    bands = 4.5, kernel = "uniform", output = "full")
   interior <- run("point_on_surface")
   centroid <- run("centroid")
-  default <- seg(x, variables, bands = 4.5, weighting = "unweighted", output = "full")
+  default <- seg(x, variables, bands = 4.5, kernel = "uniform", output = "full")
   expect_equal(default$coords, interior$coords)
   expect_equal(default$analyses, interior$analyses)
   expect_identical(default$polygon_points, "point_on_surface")
