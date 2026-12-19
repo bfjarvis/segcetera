@@ -8,11 +8,9 @@ vignette: >
 ---
 
 ```{r, include = FALSE}
-# Offline builds display the table and maps from the 2000 Census run.
-download <- identical(Sys.getenv("SEG_RUN_EXTERNAL_VIGNETTES"), "true")
 knitr::opts_chunk$set(
   collapse = TRUE, comment = "#>", fig.width = 8, fig.height = 6,
-  eval = download
+  eval = identical(Sys.getenv("SEG_RUN_EXTERNAL_VIGNETTES"), "true")
 )
 ```
 
@@ -92,11 +90,8 @@ bind_rows(
 ) |>
   select(comparison, band, value) |>
   pivot_wider(names_from = band, values_from = value, names_prefix = "H_") |>
-  mutate(ratio = H_4000 / H_500)
-```
-
-```{r saved-indices, echo=FALSE, eval=!download}
-knitr::kable(read.csv("pittsburgh-indices.csv"))
+  mutate(ratio = H_4000 / H_500) |>
+  knitr::kable(digits = 3)
 ```
 
 For the four groups together, the information theory index falls from about 0.42 at 500 m to 0.21 at 4 km. We see much the same proportional decline for Black and White residents, from 0.51 to 0.26. But compare this with the result for White and Hispanic residents. At 4 km, less than a fifth of the segregation we observe at 500 m remains.
@@ -126,10 +121,6 @@ ggplot(local_maps) +
   theme_void()
 ```
 
-```{r saved-local-share-map, echo=FALSE, eval=!download}
-knitr::include_graphics("figures/pittsburgh-local-share-map.png")
-```
-
 The Black and White panels show shares among all four groups. To map the Black share among Black and White residents alone, we can divide the local Black share by the sum of the two shares. This is the population comparison used for the Black-White pairwise index.
 
 ```{r black-white-map, fig.height=4}
@@ -150,8 +141,4 @@ local_maps |>
   ) +
   labs(fill = "Black share") +
   theme_void()
-```
-
-```{r saved-black-white-map, echo=FALSE, eval=!download}
-knitr::include_graphics("figures/pittsburgh-black-white-map.png")
 ```
