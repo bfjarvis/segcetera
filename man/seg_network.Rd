@@ -46,5 +46,5 @@ edges <- data.frame(from=c("a","b"), to=c("b","c"), minutes=c(2,3))
 network <- seg_network(edges, cost="minutes", units="minutes")
 nodes <- data.frame(node=c("a","b","c"), group=c("A","B","B"))
 seg(nodes, list(group=seg_categorical(vars="group")), network=network,
-      node_id="node", bands=3, weighting="unweighted")
+      node_id="node", bands=3, kernel="uniform")
 }

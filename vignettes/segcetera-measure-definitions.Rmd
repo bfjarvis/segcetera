@@ -21,8 +21,7 @@ library(segcetera)
 Segregation calculations in segcetera proceed from local population distributions
 to local scores, then to population-weighted regional indices. This vignette
 defines those quantities and their mathematical relationships. For input
-syntax and applications, see `vignette("segcetera-multiple-variables")` and
-`vignette("segcetera-grid-worked-example")`.
+syntax and applications, see `vignette("segcetera-multiple-variables")`.
 
 The nominal definitions build on @reardon2002, the spatial framework on
 @reardon2004, and the ordinal and rank-order families on
@@ -542,7 +541,7 @@ regional normalizer. In current output:
 # A numerical check of local scores and contributions
 
 The following small example uses three unequal-population units and three
-categories. Unit locations are distinct; radius zero and unweighted
+categories. Unit locations are distinct; radius zero and uniform
 neighborhoods reproduce the original local distributions. The calculation
 below reconstructs the four categorical indices from their local scores,
 including the geometric-mean root.
@@ -589,7 +588,7 @@ result <- seg(
   variables = list(groups = seg_categorical(vars = colnames(counts))),
   coords = c("x", "y"),
   bands = 0,
-  weighting = "unweighted",
+  kernel = "uniform",
   scope = "both",
   output = "full"
 )
@@ -642,7 +641,7 @@ compare_ordered <- function(type) {
     variables = list(attribute = specification),
     coords = c("x", "y"),
     bands = 0,
-    weighting = "unweighted",
+    kernel = "uniform",
     scope = "overall"
   )$analyses$attribute$indices$overall
   actual <- vapply(names(values), function(key) computed[[key]][1], numeric(1))
@@ -730,7 +729,7 @@ interval_result <- seg(
   ),
   coords = c("x", "y"),
   bands = 0,
-  weighting = "unweighted",
+  kernel = "uniform",
   measures = "diversity"
 )
 isTRUE(all.equal(

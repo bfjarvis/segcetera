@@ -10,3 +10,7 @@
 ^.*\.code-workspace$
 ^vignettes/.*_files$
 ^vignettes/bruteseg\.R$
+^vignettes/articles$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$

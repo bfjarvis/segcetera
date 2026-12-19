@@ -28,12 +28,12 @@
 #'   overriding [seg()]. `NULL` inherits the global setting; `FALSE` explicitly
 #'   disables retention for this variable. Effective settings are recorded in
 #'   `result$analyses[[name]]$settings`.
-#' @param weights Population-weight column or numeric vector when `vars` selects
+#' @param weight Population-weight column or numeric vector when `vars` selects
 #'   one column. This supports survey weights and long-form aggregated counts,
 #'   where each row records a location/category combination. Rows at the same
-#'   location share coordinates or geometry. With multiple `vars`, the count
-#'   columns already supply population mass and `weights` must be omitted.
-#'   Defaults to the `population` supplied to [seg()], or its inferred default.
+#'   location share a unit ID, coordinates or geometry. With multiple `vars`, the count
+#'   columns already supply population mass and `weight` must be omitted.
+#'   Defaults to the `weight` supplied to [seg()], or its inferred default.
 #' @param na.action Missing-value policy: `"fail"` or `"omit"`. Omission applies
 #'   only to this variable, including its kNN stopping population. Other
 #'   variables and radius bandwidths are unaffected.
@@ -109,13 +109,13 @@
 #' seg_categorical(vars = c("group_a", "group_b"),
 #'                   scope = "both", output = "full")
 #' # Long-form counts: one membership column and a population weight per row.
-#' seg_categorical(vars = "race", weights = "population_count")
+#' seg_categorical(vars = "race", weight = "population_count")
 #' @name seg_variables
 NULL
 
 # Builds the common descriptor for seg_categorical(), seg_ordinal(), and
 # seg_continuous(), so column selection and overrides follow the same rules.
-.seg_variable <- function(type, vars, levels, measures, weights,
+.seg_variable <- function(type, vars, levels, measures, weight,
                           na.action, interpolation = NULL, scores = NULL,
                           localenv = "shares", representation = NULL,
                           scope = NULL, output = NULL, keep_scores = NULL,
@@ -130,15 +130,15 @@ NULL
   }
   values <- if (length(vars) == 1L) vars else NULL
   counts <- if (length(vars) > 1L) vars else NULL
-  if (!is.null(counts) && !is.null(weights)) {
-    stop("'weights' applies only when 'vars' selects one column; count columns already contain mass",
+  if (!is.null(counts) && !is.null(weight)) {
+    stop("'weight' applies only when 'vars' selects one column; count columns already contain mass",
          call. = FALSE)
   }
   if (!is.null(scope)) scope <- match.arg(scope, c("both", "overall", "pairwise"))
   if (!is.null(output)) output <- match.arg(output, c("indices", "full", "localenv"))
   .seg_validate_retention(keep_scores, keep_contributions, allow_null = TRUE)
   structure(list(type = type, values = values, counts = counts,
-                 levels = levels, measures = measures, weights = weights,
+                 levels = levels, measures = measures, weight = weight,
                  scope = scope, output = output, keep_scores = keep_scores,
                  keep_contributions = keep_contributions,
                  na.action = match.arg(na.action, c("fail", "omit")),
@@ -152,11 +152,11 @@ NULL
 #' @rdname seg_variables
 #' @export
 seg_categorical <- function(vars, levels = NULL,
-                            measures = NULL, weights = NULL,
+                            measures = NULL, weight = NULL,
                             na.action = c("fail", "omit"), scope = NULL,
                             output = NULL, keep_scores = NULL,
                             keep_contributions = NULL) {
-  .seg_variable("categorical", vars, levels, measures, weights,
+  .seg_variable("categorical", vars, levels, measures, weight,
                 na.action, scope = scope, output = output,
                 keep_scores = keep_scores, keep_contributions = keep_contributions)
 }
@@ -164,11 +164,11 @@ seg_categorical <- function(vars, levels = NULL,
 #' @rdname seg_variables
 #' @export
 seg_ordinal <- function(vars, levels = NULL,
-                       measures = NULL, weights = NULL,
+                       measures = NULL, weight = NULL,
                        na.action = c("fail", "omit"), localenv = "shares",
                        scope = NULL, output = NULL, keep_scores = NULL,
                        keep_contributions = NULL) {
-  .seg_variable("ordinal", vars, levels, measures, weights,
+  .seg_variable("ordinal", vars, levels, measures, weight,
                 na.action, localenv = localenv, scope = scope,
                 output = output, keep_scores = keep_scores,
                 keep_contributions = keep_contributions)
@@ -179,7 +179,7 @@ seg_ordinal <- function(vars, levels = NULL,
 seg_continuous <- function(vars,
                           representation = c("auto", "exact", "intervals"),
                           levels = NULL, scores = NULL,
-                          measures = NULL, weights = NULL,
+                          measures = NULL, weight = NULL,
                           na.action = c("fail", "omit"), interpolation = NULL,
                           summary = NULL, scope = NULL, output = NULL,
                           keep_scores = NULL, keep_contributions = NULL) {
@@ -192,7 +192,7 @@ seg_continuous <- function(vars,
   if (length(vars) == 1L && !is.null(scores)) {
     stop("'scores' applies only to continuous count columns", call. = FALSE)
   }
-  out <- .seg_variable("continuous", vars, levels, measures, weights,
+  out <- .seg_variable("continuous", vars, levels, measures, weight,
                 na.action, scores = scores,
                 representation = representation,
                 interpolation = interpolation, scope = scope, output = output,
@@ -289,7 +289,7 @@ seg_continuous <- function(vars,
   } else {
     counts <- matrix(numeric(), 0L, 0L)
     values <- .seg_select(data, spec$values)[[1L]]
-    mass <- .seg_or_default(spec$weights, population)
+    mass <- .seg_or_default(spec$weight, population)
     bad <- is.na(values)
     if (any(bad) && spec$na.action == "fail")
       stop("Missing observed values; choose na.action = 'omit' explicitly", call. = FALSE)

@@ -11,7 +11,7 @@ seg_categorical(
   vars,
   levels = NULL,
   measures = NULL,
-  weights = NULL,
+  weight = NULL,
   na.action = c("fail", "omit"),
   scope = NULL,
   output = NULL,
@@ -23,7 +23,7 @@ seg_ordinal(
   vars,
   levels = NULL,
   measures = NULL,
-  weights = NULL,
+  weight = NULL,
   na.action = c("fail", "omit"),
   localenv = "shares",
   scope = NULL,
@@ -38,7 +38,7 @@ seg_continuous(
   levels = NULL,
   scores = NULL,
   measures = NULL,
-  weights = NULL,
+  weight = NULL,
   na.action = c("fail", "omit"),
   interpolation = NULL,
   summary = NULL,
@@ -59,12 +59,12 @@ levels or sorted distinct values are used when this is omitted.}
 
 \item{measures}{Optional measure selection overriding [seg()].}
 
-\item{weights}{Population-weight column or numeric vector when `vars` selects
+\item{weight}{Population-weight column or numeric vector when `vars` selects
 one column. This supports survey weights and long-form aggregated counts,
 where each row records a location/category combination. Rows at the same
-location share coordinates or geometry. With multiple `vars`, the count
-columns already supply population mass and `weights` must be omitted.
-Defaults to the `population` supplied to [seg()], or its inferred default.}
+location share a unit ID, coordinates or geometry. With multiple `vars`, the count
+columns already supply population mass and `weight` must be omitted.
+Defaults to the `weight` supplied to [seg()], or its inferred default.}
 
 \item{na.action}{Missing-value policy: `"fail"` or `"omit"`. Omission applies
 only to this variable, including its kNN stopping population. Other
@@ -173,7 +173,7 @@ seg_ordinal(vars = "education", localenv = "quantiles")
 seg_categorical(vars = c("group_a", "group_b"),
                   scope = "both", output = "full")
 # Long-form counts: one membership column and a population weight per row.
-seg_categorical(vars = "race", weights = "population_count")
+seg_categorical(vars = "race", weight = "population_count")
 }
 \seealso{
 [seg()]

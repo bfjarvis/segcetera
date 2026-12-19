@@ -6,7 +6,7 @@ summary_fixture <- function() {
 summary_run <- function(d, summary = NULL, ...) {
   seg(d, list(income = seg_continuous(vars = c("a", "b", "c", "d"),
     scores = c(10, 20, 30, 40), summary = summary)), coords = c("x", "y"),
-    bands = 0, weighting = "unweighted", output = "full", ...)
+    bands = 0, kernel = "uniform", output = "full", ...)
 }
 
 test_that("explicit quartile summaries use synchronized shares", {
@@ -115,7 +115,7 @@ test_that("interval allocation retains requested groups and is auditable", {
 test_that("percentile labels follow achieved weighted boundaries with ties", {
   d <- data.frame(x = 1:4, y = 0, income = c(1, 1, 2, 3), w = c(1, 2, 1, 4))
   run <- function(summary) seg(d, list(income = seg_continuous(
-    vars = "income", weights = "w", summary = summary)), coords = c("x", "y"),
+    vars = "income", weight = "w", summary = summary)), coords = c("x", "y"),
     bands = 0, keep_contributions = TRUE, output = "full")
   shares <- run(list(probs = c(.25, .5, .75)))
   ranks <- run(list(type = "quantiles", probs = c(.25, .5, .75)))
@@ -158,7 +158,7 @@ test_that("open upper categories apportion deciles and report neighborhood diagn
   spec <- seg_continuous(vars = c("bottom", "top"), representation = "intervals",
     summary = list(probs = seq(.1, .9, .1)))
   expect_warning(result <- seg(d, list(income = spec), coords = c("x", "y"),
-    bands = c(0, 20), weighting = "unweighted", output = "full"),
+    bands = c(0, 20), kernel = "uniform", output = "full"),
     "Interval summary interpolation")
   analysis <- result$analyses$income
   expect_equal(unname(analysis$definition$summary$groups$allocation[2, 9:10]),
@@ -178,7 +178,7 @@ test_that("open upper categories apportion deciles and report neighborhood diagn
   aligned <- seg_continuous(vars = c("bottom", "top"), representation = "intervals",
     summary = list(probs = .85))
   expect_no_warning(unsplit <- seg(d, list(income = aligned), coords = c("x", "y"),
-    bands = c(0, 20), weighting = "unweighted", output = "full"))
+    bands = c(0, 20), kernel = "uniform", output = "full"))
   expect_true(all(unsplit$analyses$income$interpolation[[1]][, 3] == 0))
   for (measure in c("h", "r", "d", "s")) {
     expect_equal(analysis$indices$overall[[measure]],
@@ -186,7 +186,7 @@ test_that("open upper categories apportion deciles and report neighborhood diagn
   }
   expect_equal(analysis$normalizers, unsplit$analyses$income$normalizers)
   expect_warning(compact <- seg(d, list(income = spec), coords = c("x", "y"),
-    bands = 0, weighting = "unweighted"), "Interval summary interpolation")
+    bands = 0, kernel = "uniform"), "Interval summary interpolation")
   expect_length(compact$analyses$income$interpolation, 0L)
   expect_null(compact$analyses$income$env)
 })
@@ -206,7 +206,7 @@ test_that("aggregate defaults preserve input groups without proportional splitti
                   low = c(4, 0), middle = c(1, 2), high = c(0, 3), empty = 0)
   columns <- c("low", "middle", "high", "empty")
   run <- function(spec) seg(d, list(income = spec), coords = c("x", "y"),
-    bands = c(0, 20), weighting = "unweighted", output = "full")
+    bands = c(0, 20), kernel = "uniform", output = "full")
   expect_warning(result <- run(seg_continuous(vars = columns)), NA)
   a <- result$analyses$income
   expect_equal(a$env[[1]], as.matrix(d[columns]) / 5, ignore_attr = TRUE)

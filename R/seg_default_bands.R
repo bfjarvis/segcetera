@@ -14,7 +14,7 @@
 #'   representative locations selected by `polygon_points`.
 #' @param coords Two coordinate column names or positions for a data frame.
 #'   Omit for sf input or a two-column coordinate matrix.
-#' @param population Optional population-weight column name or numeric vector.
+#' @param weight Optional observation-weight column name or numeric vector.
 #'   Defaults to one per support point. For aggregated variables, supply the
 #'   relevant count totals. At least one weight must be positive.
 #' @param n Maximum number of support points to sample; an integer of at least 2.
@@ -26,9 +26,9 @@
 #' @seealso [seg()]
 #' @examples
 #' points <- data.frame(x = 1:10, y = 0, residents = 1:10)
-#' seg_default_bands(points, coords = c("x", "y"), population = "residents")
+#' seg_default_bands(points, coords = c("x", "y"), weight = "residents")
 #' @export
-seg_default_bands <- function(x, coords = NULL, population = NULL, n = 500,
+seg_default_bands <- function(x, coords = NULL, weight = NULL, n = 500,
                           probs = c(0.01, 0.025, 0.05, 0.1, 0.15, 0.2,
                                     0.25, 0.3, 0.4, 0.5),
                           polygon_points = c("point_on_surface", "centroid")) {
@@ -38,7 +38,7 @@ seg_default_bands <- function(x, coords = NULL, population = NULL, n = 500,
       any(probs < 0 | probs > 1))
     stop("'probs' must contain probabilities in [0, 1]", call. = FALSE)
   checked <- .seg_geometry(x, NULL, coords, match.arg(polygon_points))
-  weights <- .seg_mass(population, checked$data, nrow(checked$coords))
+  weights <- .seg_mass(weight, checked$data, nrow(checked$coords))
   layout <- .seg_site_layout(list(list(checked = checked)))
   if (layout$n < length(weights)) {
     totals <- rowsum(weights, layout$positions[[1L]], reorder = FALSE)

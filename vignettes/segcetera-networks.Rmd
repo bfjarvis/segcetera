@@ -37,7 +37,7 @@ variables <- list(
 )
 network <- seg_network(edges)
 result <- seg(nodes, variables, network=network, node_id="node",
-                bands=c(1,2), weighting="unweighted", output="full")
+                bands=c(1,2), kernel="uniform", output="full")
 as.data.frame(result)
 head(as.data.frame(result, what="env"))
 ```
@@ -69,7 +69,7 @@ network_income <- seg(
   network = network,
   node_id = "node",
   bands = c(1, 2),
-  weighting = "unweighted",
+  kernel = "uniform",
   measures = "exposure",
   output = "full"
 )
@@ -103,10 +103,10 @@ With `directed=TRUE`, paths follow edges from `from` to `to`, outward from the
 focal observation. Reverse the edges to measure incoming proximity.
 
 Traversal costs and kernels have different roles: costs determine distance;
-`weighting` then determines contributions within the selected neighborhood.
+`kernel` then determines contributions within the selected neighborhood.
 The default biweight kernel gives zero weight at a radius-band boundary. For
 example, with a one-hop band it excludes first-order neighbors through zero
-kernel weights. Use `weighting="unweighted"` when all selected hops should
+kernel weights. Use `kernel="uniform"` when all selected hops should
 contribute equally. Population KNN also selects its target before applying
 the kernel, so its effective weighted population may be smaller.
 
@@ -118,7 +118,7 @@ selects boost. Explicit `search="boost"` is also supported.
 
 ```{r network-knn}
 adaptive <- seg(nodes, variables, network=network, node_id="node",
-                  neighbors="knn", bands=c(10,20), weighting="unweighted")
+                  neighbors="knn", bands=c(10,20), kernel="uniform")
 adaptive$analyses$ethnicity$knn
 adaptive$analyses$income$knn
 ```
@@ -164,7 +164,7 @@ prepared <- seg_network(edge_table, cost="cost", units="metres")
 road_result <- seg(observations,
   list(groups=seg_categorical(vars=c("A","B"))),
   network=prepared, node_id="node", bands=c(1,3),
-  weighting="unweighted", output="full"
+  kernel="uniform", output="full"
 )
 as.data.frame(road_result)
 sf::st_as_sf(road_result, bands=3)

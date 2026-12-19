@@ -9,11 +9,11 @@ auto_representation_data <- function() {
 test_that("numeric and ordered microdata select their continuous representations", {
   d <- auto_representation_data()
   result <- suppressWarnings(seg(d, list(
-    numeric_auto = seg_continuous(vars = "value", weights = "weight"),
-    numeric_exact = seg_continuous(vars = "value", weights = "weight",
+    numeric_auto = seg_continuous(vars = "value", weight = "weight"),
+    numeric_exact = seg_continuous(vars = "value", weight = "weight",
                                     representation = "exact"),
-    ordered_auto = seg_continuous(vars = "band", weights = "weight"),
-    ordered_intervals = seg_continuous(vars = "band", weights = "weight",
+    ordered_auto = seg_continuous(vars = "band", weight = "weight"),
+    ordered_intervals = seg_continuous(vars = "band", weight = "weight",
                                         representation = "intervals")
   ), coords = c("x", "y"), bands = c(0, 20), output = "full"))
   expect_equal(result$analyses$numeric_auto, result$analyses$numeric_exact)
@@ -38,7 +38,7 @@ test_that("count columns select intervals unless exact scores are supplied", {
   expect_equal(result$analyses$scores, result$analyses$exact)
   # The aggregated table represents the same weighted population as the microdata.
   micro <- suppressWarnings(seg(auto_representation_data(), list(
-    income = seg_continuous(vars = "band", weights = "weight")
+    income = seg_continuous(vars = "band", weight = "weight")
   ), coords = c("x", "y"), bands = c(0, 20), output = "full"))
   expect_equal(result$analyses$auto$indices, micro$analyses$income$indices)
   expect_error(seg(d, list(income = seg_continuous(vars = columns,

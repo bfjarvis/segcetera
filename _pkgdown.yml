@@ -1,0 +1,52 @@
+template:
+  bootstrap: 5
+  math-rendering: mathjax
+  bslib:
+    primary: "#22576b"
+    link-color: "#116a61"
+
+navbar:
+  structure:
+    left: [start, reference, methods, applications, advanced, news]
+    right: [search, github]
+  components:
+    start:
+      text: Get started
+      href: articles/segcetera-getting-started.html
+    methods:
+      text: Methods
+      menu:
+      - text: Overview
+        href: articles/segcetera-overview.html
+      - text: Worked grid example
+        href: articles/segcetera-grid-worked-example.html
+      - text: Measure definitions
+        href: articles/segcetera-measure-definitions.html
+    applications:
+      text: Applications
+      menu:
+      - text: Auckland
+        href: articles/segcetera-auckland.html
+      - text: Providence
+        href: articles/segcetera-providence.html
+    advanced:
+      text: Advanced
+      menu:
+      - text: Multiple variables
+        href: articles/segcetera-multiple-variables.html
+      - text: Repeated measurements
+        href: articles/segcetera-cases.html
+      - text: Network segregation
+        href: articles/segcetera-networks.html
+      - text: Population surfaces
+        href: articles/segcetera-surface-construction.html
+      - text: Grid search
+        href: articles/segcetera-grid-search.html
+
+reference:
+- title: Measure segregation
+  contents: [seg, seg_variables, seg_result]
+- title: Prepare neighborhoods
+  contents: [seg_surface, seg_network, seg_default_bands, seg_choose_backend]
+- title: Example populations
+  contents: [seg_pattern, seg_data]

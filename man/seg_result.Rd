@@ -6,7 +6,7 @@
 \alias{as.data.frame.seg_result}
 \alias{st_as_sf.seg_result}
 \alias{as.list.seg_result}
-\title{Spatial segregation results}
+\title{Segregation results}
 \usage{
 \method{print}{seg_result}(x, ...)
 
@@ -126,7 +126,10 @@ With a `case` specification, `cases` contains one `seg_result` per case and
 row numbering; absent observations have zero population. Definitions and
 normalizers remain case-specific. Extracted tables include `case` for these
 results, including when a single case was supplied. Ordinary results omit it.
-Local results contain one row per unique spatial site. When input data are
+For conventional segregation, each location represents an organizational
+unit at band zero. With `unit` supplied, local tables include its original
+label in the `unit` column. Location numbers are specific to each case.
+Spatial results contain one row per unique spatial site. When input data are
 retained, `data` preserves the supplied records for repeated locations and
 `site` maps each stored data row to a row of `coords`, `geometry`, `population`,
 and the local-result matrices. Scores and additive contributions are site-level;

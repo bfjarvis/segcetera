@@ -9,15 +9,15 @@ test_that("cases share searches while retaining independent distributions", {
     race = seg_categorical(c("a", "b", "c")),
     status = seg_ordinal(c("a", "b", "c")),
     intervals = seg_continuous(c("a", "b", "c")),
-    income = seg_continuous("v", weights = "w", summary = list(probs = c(.25, .75)))
+    income = seg_continuous("v", weight = "w", summary = list(probs = c(.25, .75)))
   )
   for (search in c("brute", "boost", "grid")) {
     for (mode in c("radius", "knn")) {
-      for (kernel in c("unweighted", "biweight", "inverse", "exponential")) {
+      for (kernel in c("uniform", "biweight", "inverse", "exponential")) {
         run <- function(x, ...) suppressWarnings(seg(x, variables,
           coords = c("x", "y"), search = search, neighbors = mode,
           bands = if (mode == "radius") c(2, 0, 1, 2) else c(1, 4),
-          weighting = kernel, population = x$a + x$b + x$c,
+          kernel = kernel, weight = x$a + x$b + x$c,
           output = "full", keep_scores = TRUE, keep_contributions = TRUE, ...))
         batch <- run(d, case = "year")
         expect_equal(batch$case_ids, c(2020L, 2030L))
@@ -36,7 +36,7 @@ test_that("case tables identify every kind of retained result", {
   variables <- list(group = seg_categorical(c("a", "b")),
     income = seg_continuous(c("a", "b"), summary = list(probs = .5)))
   r <- suppressWarnings(seg(d, variables, coords = c("x", "y"),
-    case = "year", bands = c(0, 2), population = d$a + d$b, output = "full",
+    case = "year", bands = c(0, 2), weight = d$a + d$b, output = "full",
     keep_scores = TRUE, keep_contributions = TRUE))
   for (what in c("indices", "pairwise", "exposure", "env", "diagnostics",
                  "interpolation", "scores", "contributions")) {
@@ -58,7 +58,7 @@ test_that("case tables identify every kind of retained result", {
 test_that("case alignment handles row order, missing support, and repeated points", {
   d <- data.frame(x = c(0, 0, 1, 1, 0), y = 0,
     year = c(1, 1, 1, 2, 2), g = factor(c("A", "B", "B", "A", "B")))
-  variables <- list(g = seg_categorical("g", weights = c(1, 2, 3, 4, 5)))
+  variables <- list(g = seg_categorical("g", weight = c(1, 2, 3, 4, 5)))
   for (mode in c("radius", "knn")) {
     bands <- if (mode == "radius") c(0, 1) else c(1, 4)
     r <- seg(d, variables, coords = c("x", "y"), case = "year",
@@ -66,7 +66,7 @@ test_that("case alignment handles row order, missing support, and repeated point
     reference <- data.frame(x = c(0, 0, 1), y = 0,
                             g = factor(c("B", "A", "A"), levels = levels(d$g)))
     expected <- seg(reference,
-      list(g = seg_categorical("g", weights = c(5, 0, 4))),
+      list(g = seg_categorical("g", weight = c(5, 0, 4))),
       coords = c("x", "y"), neighbors = mode, bands = bands, output = "full")
     expect_equal(r$cases[[2]]$analyses, expected$analyses)
     expect_equal(r$diagnostics$focal_searches, 2)
@@ -138,7 +138,7 @@ test_that("case selectors validate IDs and share default bands", {
   expect_error(run(case = "year"), "Case IDs")
   d$year <- rep(c(1, 2), each = 4)
   r <- run(case = "year")
-  expect_equal(r$bands, seg_default_bands(cbind(x = 0:3, y = 0), population = rep(2, 4)))
+  expect_equal(r$bands, seg_default_bands(cbind(x = 0:3, y = 0), weight = rep(2, 4)))
   expect_equal(r$cases[[1]]$bands, r$cases[[2]]$bands)
   one <- seg(d[1:4, ], variables, coords = c("x", "y"),
                      case = "year", bands = 1)

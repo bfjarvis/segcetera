@@ -18,7 +18,7 @@
     if (!is.null(part$coords)) part$coords <- part$coords[rows, , drop = FALSE]
     if (!is.null(part$geometry)) part$geometry <- part$geometry[rows]
     specs <- lapply(variables, function(spec) {
-      if (!is.null(spec$weights)) spec$weights <- spec$weights[rows]
+      if (!is.null(spec$weight)) spec$weight <- spec$weight[rows]
       spec
     })
     list(checked = part, variables = specs,

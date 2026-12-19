@@ -4,7 +4,7 @@ compact_fixture <- function(output = "full", measures = "all") {
   seg(d, list(race = seg_categorical(vars = c("a", "b")),
     income = seg_continuous(vars = "income",
       summary = list(type = "quantiles", probs = .5, mean_rank = TRUE))),
-    coords = c("x", "y"), population = rep(10, 4), bands = c(0, 2),
+    coords = c("x", "y"), weight = rep(10, 4), bands = c(0, 2),
     output = output, measures = measures)
 }
 

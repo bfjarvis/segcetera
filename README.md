@@ -2,10 +2,7 @@
 
 <img src="man/figures/logo.png" align="right" width="360" alt="segcetera logo" />
 
-**segcetera** is an R package for measuring segregation in individual records,
-small-area population counts, and networks. It implements categorical, ordinal,
-and continuous segregation measures based on the work of Reardon and colleagues,
-with a common interface for analyzing segregation in geographic and network data.
+**segcetera** is an R package for measuring segregation across organizational units, spatial neighborhoods, and networks. It implements categorical, ordinal, and continuous segregation measures based on the work of Reardon and colleagues, with a common interface for individual records and aggregated counts.
 
 Use it to study how segregation changes with neighborhood scale, describe the 
 population surrounding each location, rasterize your population, perform repeated 
@@ -30,22 +27,21 @@ segcetera supports:
 
 ## Installation
 
-Install the development version from the `develop` branch on GitHub:
+Install segcetera from GitHub:
 
 ```r
 install.packages("pak")
-pak::pak("bfjarvis/segcetera@develop")
+pak::pak("bfjarvis/segcetera")
 ```
 
 segcetera requires R 4.2 or later. The GitHub installation compiles C++ code and
 installs dependencies, including `sf` and `terra`. When updating an installation,
 restart R before loading the updated package.
 
-The package is in pre-1.0 development. Once a CRAN release is available, its
-installation command will be:
+For the development version, use:
 
 ```r
-install.packages("segcetera")
+pak::pak("bfjarvis/segcetera@develop")
 ```
 
 The examples below use tidyverse for data preparation and extraction:
@@ -94,7 +90,7 @@ result <- seg(
   variables = variables,
   neighbors = "radius",
   bands = c(1, 2),
-  weighting = "biweight",
+  kernel = "biweight",
   measures = "all",
   output = "full"
 )
@@ -177,7 +173,7 @@ nearest <- seg(
   variables = variables,
   neighbors = "knn",
   bands = c(4, 8),
-  weighting = "unweighted"
+  kernel = "uniform"
 )
 ```
 
@@ -223,6 +219,26 @@ rank statistics, not exposure probabilities of encountering a target group.
 For absolute income thresholds, use
 `summary = list(type = "shares", cuts = c(30000, 60000))`.
 
+## Conventional segregation
+
+`weight` specifies how much each observation represents, for example a survey weight or frequency. A variable-specific `weight` overrides the default supplied to `seg()`. For spatial and network neighborhoods, `kernel` controls how contributions vary with distance. Use `kernel = "uniform"` to give all selected neighbors the same distance multiplier while retaining their observation weights.
+
+For a table of counts without coordinates, each row defines a unit such as a school, workplace or neighborhood. The two calls below measure the same segregation. In the long table, `unit` identifies the school and `weight` gives the number of people represented by each row.
+
+```r
+schools <- data.frame(A = c(8, 2), B = c(2, 8))
+seg(schools, c("A", "B"))
+
+enrollment <- data.frame(
+  school = c("West", "West", "East", "East"),
+  group = c("A", "B", "A", "B"),
+  n = c(8, 2, 2, 8)
+)
+seg(enrollment, "group", unit = "school", weight = "n")
+```
+
+For one row per student, use `seg(students, "group", unit = "school")`. With `case = "year"`, schools are grouped separately each year. Use `output = "full"` to retain unit compositions at band zero.
+
 ## Aggregated population counts
 
 For small-area tables, select multiple category-count columns with `vars`. This example
@@ -245,7 +261,7 @@ area_result <- seg(
     )
   ),
   bands = 0,
-  weighting = "unweighted"
+  kernel = "uniform"
 )
 ```
 
@@ -255,11 +271,11 @@ distance bands combine nearby areas into spatial neighborhoods. Ordered-category
 counts use `seg_ordinal(vars = c(...))` in the same way.
 
 Long-form counts work too: select one membership column and use the count as a
-weight, for example `seg_categorical(vars = "race", weights = "population_count")`.
+weight, for example `seg_categorical(vars = "race", weight = "population_count")`.
 Each row represents a neighborhood/category combination; rows in the same
 neighborhood must share its coordinates or geometry. A neighborhood identifier
 alone does not provide spatial locations. With multiple `vars`, the selected
-columns already contain counts, so do not also supply `weights`.
+columns already contain counts, so do not also supply `weight`.
 
 For interval income, column order defines the income ordering. segcetera interpolates
 in global-rank space. Summary groups default to the supplied income categories.
@@ -272,7 +288,7 @@ Extract the neighborhood diagnostics with `as.data.frame(result, what = "interpo
 For polygon `sf` count data, `surface = "grid"` distributes population across a
 fine grid before measuring neighborhoods. `surface = "pycno"` adds
 pycnophylactic smoothing, preserving source-zone category totals through
-rescaling. See the [surface guide](vignettes/segcetera-surface-construction.Rmd) for
+rescaling. See the [surface guide](vignettes/articles/segcetera-surface-construction.Rmd) for
 resolution choices and count-conservation audits.
 
 Search defaults to `"auto"`. For radius neighborhoods, it uses brute force
@@ -338,7 +354,7 @@ network_result <- seg(
   network = network,
   node_id = "node",
   bands = c(2, 5),
-  weighting = "unweighted"
+  kernel = "uniform"
 )
 ```
 
@@ -349,11 +365,11 @@ preparation with `sfnetworks`.
 
 ## Learn more
 
-- [Getting started](vignettes/segcetera-getting-started.Rmd): a complete workflow from
+- [Getting started](vignettes/articles/segcetera-getting-started.Rmd): a complete workflow from
   simulated people to polygon counts and parallel comparisons across patterns.
 - [Multiple variables and methods](vignettes/segcetera-multiple-variables.Rmd): input
   choices, multi-variable workflows, and interpretation.
-- [Grid-offset search](vignettes/segcetera-grid-search.Rmd): reusable neighborhoods
+- [Grid-offset search](vignettes/articles/segcetera-grid-search.Rmd): reusable neighborhoods
   and kernel weights for regular rectangular grids.
 - [Technical definitions](vignettes/segcetera-measure-definitions.Rmd): variation
   functions, normalizers, local contributions, and methodological sources.

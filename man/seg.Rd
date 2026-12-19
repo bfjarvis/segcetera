@@ -2,7 +2,7 @@
 % Please edit documentation in R/seg.R
 \name{seg}
 \alias{seg}
-\title{Spatial and Network Segregation Measures}
+\title{Conventional, Spatial and Network Segregation Measures}
 \usage{
 seg(
   x,
@@ -10,10 +10,10 @@ seg(
   coords = NULL,
   data = NULL,
   case = NULL,
-  population = NULL,
+  weight = NULL,
   measures = "all",
   bands = NULL,
-  weighting = c("biweight", "unweighted", "inverse", "exponential"),
+  kernel = c("biweight", "uniform", "inverse", "exponential"),
   power = 3,
   normalize = TRUE,
   neighbors = c("radius", "knn"),
@@ -29,11 +29,13 @@ seg(
   network = NULL,
   node_id = NULL,
   polygon_points = c("point_on_surface", "centroid"),
+  unit = NULL,
   ...
 )
 }
 \arguments{
-\item{x}{A numeric matrix or data frame with two coordinate columns, or
+\item{x}{A matrix or data frame of observations or counts, two coordinate
+columns paired with separate `data`, or
 an object of class [sf::sf]. Polygon inputs use representative points
 selected by `polygon_points` as focal coordinates. With `variables`, a plain
 data frame may contain both attributes and the columns selected by `coords`.
@@ -65,8 +67,9 @@ numerical values, and counts selected by the specifications. If omitted,
 attributes come from `x` (excluding sf geometry).}
 
 \item{case}{Optional single column name or position identifying repeated
-measurements on common geography. Each case has its own population,
-distributions, and normalizers; searches are shared across cases. Support
+measurements. Conventional cases can contain different sets of units.
+Each case has its own population, distributions, and normalizers.
+Spatial and network cases share searches on common support. Support
 rows are matched by exact geometry, coordinates, or network node.
 Network input uses the node together with any supplied geometry/coordinates.
 Repeated rows at a location are combined within each case;
@@ -77,9 +80,10 @@ their case in a `case` column. With `case = NULL`, the usual result structure
 and tables are unchanged. Grid/pycnophylactic surfaces are prepared per case
 on the common source geometry, then aligned for shared searches.}
 
-\item{population}{Default population-weight column or numeric vector for
-observed-value specifications.
-Descriptor `weights` override it; count specifications use their row totals.
+\item{weight}{Column name or numeric vector of finite, nonnegative observation
+weights, such as survey weights or frequencies. A variable-specific
+`weight` overrides this default. Count columns supply their own totals.
+Conventional microdata default to one per row independently for each variable.
 kNN defaults to one per observed-value row and selects each variable's
 own eligible population after omissions. For radius neighborhoods,
 consistent count/weight totals can supply the default; specify this
@@ -93,13 +97,16 @@ are supplied; count specifications always use their own row totals.}
 `"all"` includes all five families. Aliases `"relative_diversity"` and
 `"variance_ratio"` select diversity.}
 
-\item{bands}{Neighborhood thresholds. With `neighbors = "radius"`, these
+\item{bands}{Neighborhood thresholds. Omit for conventional units (band zero).
+With `neighbors = "radius"`, these
 are distance bandwidths in the units of `x`. With `neighbors = "knn"`,
 these are population-count thresholds. If omitted for radius
 neighborhoods, [seg_default_bands()] is used.}
 
-\item{weighting}{Spatial weighting scheme used within each neighborhood.
-One of "biweight", "unweighted", "inverse", or "exponential".}
+\item{kernel}{Distance kernel: "biweight" (default), "uniform", "inverse",
+or "exponential". The uniform kernel gives every selected observation
+the same distance multiplier, retaining observation weights and any
+fractional inclusion at the kNN boundary.}
 
 \item{power}{Power parameter for the biweight and inverse-distance
 weighting schemes.}
@@ -194,12 +201,11 @@ Retention memory grows with locations, bands, requested scalar measures,
 and group pairs; each enabled option stores its own arrays.
 Both retention options can be overridden per variable, including by `FALSE`.}
 
-\item{verbose}{Logical. If `TRUE`, report preparation messages and computation
-progress in 10% increments, based on completed spatial locations across all
-cases. Locations with repeated observations share one progress step.}
+\item{verbose}{Logical. If `TRUE`, report computation progress in 10% increments
+by shared spatial location or network site, or by unit per variable and
+case for conventional segregation.}
 
-\item{network}{Optional [seg_network()] specification. If omitted,
-neighborhoods use Euclidean distances. Supplying a network uses shortest
+\item{network}{Optional [seg_network()] specification. Supplying a network uses shortest
 paths exclusively, regardless of any geometry. Network calculations require
 explicit `bands` and `surface = "raw"`; `search = "auto"` selects boost,
 which can also be chosen explicitly. Radius bands
@@ -219,6 +225,12 @@ Grid surfaces use grid-cell centers; their polygon-allocation and interior
 fallback rules are independent of this option. Point inputs and network
 shortest-path distances are unaffected. Stored polygon geometry is preserved.}
 
+\item{unit}{Optional column name or position identifying organizational units
+in a plain table. Required for individual records and long-form counts
+without spatial or network information. Specify frequencies with `weight`
+in `seg()` or a variable specification. Units are grouped in
+first-appearance order within each case. Omit for one count row per unit.}
+
 \item{...}{Additional population-surface options, such as `cellsize`,
 `celldim`, `nrow`, `ncol`, `max_iter`, `converge`,
 `surface_geometry`. Grid and pycnophylactic surfaces use
@@ -237,12 +249,16 @@ A [seg_result] with named variable results in `analyses`, plus
   or `"localenv"`. Surface audits are retained when requested.
 }
 \description{
-Calculates spatial segregation measures from point coordinates or [sf::sf]
-geometries, or a supplied network, using local population environments.
+Measures segregation across organizational units, spatial neighborhoods or a network.
 }
 \details{
+Without coordinates, geometry or a network, each row of a count table
+defines a unit. Use `unit` to group individual records or long-form counts.
+Each unit's observed distribution is its local environment, reported at
+`band = 0`. No neighbor search or distance weighting is needed.
+
 `seg()` is the primary interface for the package. Local environments
-and segregation indices are produced by a unified C++ engine. The default
+and segregation indices are produced by a unified C++ engine. The default spatial
 calculation uses normalized biweight local environments with `power = 3`
 and radius neighborhoods.
 
@@ -253,7 +269,7 @@ site. Exact continuous values are retained in the calculation. Stored inputs
 include a `site` vector mapping their rows to the returned site geometries,
 coordinates, and local results.
 
-By default, `seg()` returns indices over default distance bands. These
+For spatial input, `seg()` returns indices over default distance bands. These
 default bands are distance quantiles from a reproducible population-weighted
 sample of support points; see [seg_default_bands()] for the quantile defaults.
 If `output = "indices"`, coordinates, input data, and local environments
@@ -302,6 +318,13 @@ averages of local rank statistics, stored as `rank_summary` rather than P.
 These descriptive profiles are neither P matrices nor segregation indices.
 }
 \examples{
+schools <- data.frame(A = c(8, 2), B = c(2, 8))
+seg(schools, c("A", "B"))
+students <- data.frame(school = c(1, 1, 2, 2), group = c("A", "B", "A", "B"))
+seg(students, "group", unit = "school")
+students$n <- c(8, 2, 2, 8)
+seg(students, "group", unit = "school", weight = "n")
+
 data(seg_data)
 xy <- as.matrix(expand.grid(x = seq(0.5, 9.5), y = seq(0.5, 9.5)))
 variables <- list(ethnicity = seg_categorical(vars = c("A1", "A2")))

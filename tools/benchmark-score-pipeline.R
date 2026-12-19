@@ -27,7 +27,7 @@ mixed <- list(
 make_case <- function(data = d, variables = category, bands = c(30, 75, 150),
                       output = "indices", ...) {
   c(list(x = data, variables = variables, coords = c("x", "y"),
-    population = rowSums(data[columns]), bands = bands, output = output), list(...))
+    weight = rowSums(data[columns]), bands = bands, output = output), list(...))
 }
 cases <- list(
   categorical_zero = make_case(bands = 0),

@@ -1,4 +1,8 @@
-# segcetera (development version)
+# segcetera 1.0.0
+
+- Use `weight` for observation weights in `seg()`, variable specifications and `seg_default_bands()`, and `kernel` for distance weighting. The equal-distance-weight option is now `kernel = "uniform"`.
+
+- Added conventional segregation for count tables without coordinates. Use `unit` to group microdata or weighted long-form counts within cases.
 
 - Added computation progress in 10% increments with `verbose = TRUE`, counting
   completed spatial locations across shared cases.
