@@ -365,7 +365,9 @@ preparation with `sfnetworks`.
 
 ## Learn more
 
-- [Getting started](vignettes/articles/segcetera-getting-started.Rmd): a complete workflow from
+- [Getting started](vignettes/segcetera-auckland.Rmd): residential segregation in Auckland, from area-unit counts to spatial segregation profiles.
+- [segcetera + tidycensus](vignettes/articles/segcetera-pittsburgh.Rmd): four-group and pairwise segregation in Pittsburgh using Census blocks.
+- [Simulating and measuring segregation](vignettes/articles/segcetera-simulation.Rmd): a complete workflow from
   simulated people to polygon counts and parallel comparisons across patterns.
 - [Multiple variables and methods](vignettes/segcetera-multiple-variables.Rmd): input
   choices, multi-variable workflows, and interpretation.

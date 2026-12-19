@@ -14,12 +14,10 @@ navbar:
   components:
     start:
       text: Get started
-      href: articles/segcetera-getting-started.html
+      href: articles/segcetera-auckland.html
     methods:
       text: Methods
       menu:
-      - text: Overview
-        href: articles/segcetera-overview.html
       - text: Worked grid example
         href: articles/segcetera-grid-worked-example.html
       - text: Measure definitions
@@ -27,10 +25,10 @@ navbar:
     applications:
       text: Applications
       menu:
-      - text: Auckland
-        href: articles/segcetera-auckland.html
-      - text: Providence
-        href: articles/segcetera-providence.html
+      - text: Simulating and measuring segregation
+        href: articles/segcetera-simulation.html
+      - text: "segcetera + tidycensus: Pittsburgh"
+        href: articles/segcetera-pittsburgh.html
     advanced:
       text: Advanced
       menu:
