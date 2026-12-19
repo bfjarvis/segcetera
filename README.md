@@ -383,7 +383,7 @@ I began `segcetera` as a fork of [`seg` 0.6-1](https://github.com/syunhong/seg/t
 
 The hypothetical population patterns and parts of their documentation come from `seg`. The Auckland example uses unchanged copies of the [area-unit boundaries and population counts from the original `seg` repository](https://github.com/syunhong/seg/tree/d01d6c6126851ff99e415549f547cd2fea1e9973/test_data).
 
-I have since redeveloped the analytical framework, computational implementation, and user interface. I thank Guilherme Chihaya for his contributions to the documentation and build configuration of `segcetera`. I am responsible for the development and maintenance of the package.
+I have since redeveloped the analytical framework, computational implementation, and user interface. I thank Guilherme Chihaya for his contributions to the documentation and build configuration of `segcetera`, and Hadeer Ali Khalifa Ali for her extensive testing and validation of the package. I am responsible for the development and maintenance of `segcetera`.
 
 ## License
 

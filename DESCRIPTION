@@ -6,6 +6,8 @@ Authors@R: c(
     person("Benjamin", "Jarvis", email = "benjaminfjarvis@gmail.com",
            role = c("aut", "cre")),
     person("Guilherme", "Chihaya", role = "ctb"),
+    person("Hadeer Ali Khalifa", "Ali", role = "ctb",
+           comment = "Package testing and validation"),
     person("Seong-Yun", "Hong", role = "ctb",
            comment = "Co-author of the original seg package"),
     person("David", "O'Sullivan", role = "ctb",
