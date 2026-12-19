@@ -29,6 +29,22 @@ double seg_bounded_probability(double value, std::size_t terms, const char* quan
   return std::clamp(value, 0.0, 1.0);
 }
 
+struct IndexFamily {
+  Selection active;
+  bool dispersion, divergence;
+  arma::mat A;
+  arma::cube A_pair;
+  List scores, pair_scores, contributions, pair_contributions;
+
+  IndexFamily(Selection use, int bands, int pairs, bool experienced, bool starred)
+    : active(use), dispersion(experienced), divergence(starred),
+      A(bands,MeasureCount,arma::fill::zeros),
+      A_pair(pairs,MeasureCount,bands,arma::fill::zeros) {}
+};
+
+const char* keys[MeasureCount] = {"p", "h", "r", "d", "s"};
+const char* measures[MeasureCount] = {"exposure","information","diversity","dissimilarity","square_root"};
+
 struct VariableAnalysis {
   // N: focal counts; T_i: focal masses; P: regional category shares.
   // Q: regional CDF; p: current local shares; A: sum_i T_i * a_i by band.
@@ -45,17 +61,20 @@ struct VariableAnalysis {
   int env_type, env_columns;
   bool continuous, env_mean;
   CharacterVector labels;
-  std::vector<double> Q, F_prefix;
+  std::vector<double> Q;
   double T;
   Scores normalizers{};
-  Selection selected{};
+  Selection selected{}, starred{};
   int K=0;
-  arma::mat A;
+  std::vector<IndexFamily> families_to_score;
+  arma::mat experienced, pair_mean, reporting_mass;
+  std::vector<Scores> tangent;
+  std::vector<NumericMatrix> d_shares;
+  bool reuse_env=false, need_divergence=false, need_overall=false;
   arma::cube exposure_acc;
   arma::cube rank_acc;
   std::vector<double> P_reporting;
   std::vector<std::pair<int,int>> pairs;
-  arma::cube A_pair;
   List environments;
   List interpolation;
   bool keep_env, indices, overall, pairwise;
@@ -64,11 +83,10 @@ struct VariableAnalysis {
   bool has_knn = false;
   int local_environment_count = 0;
   bool keep_scores, keep_contributions;
-  List scores_overall, scores_pairwise, contributions_overall, contributions_pairwise;
   std::vector<Scores> pair_normalizers;
 
   VariableAnalysis(List config, int n, int b, bool store, bool calculate, bool calculate_overall,
-                   bool pair, bool store_scores, bool store_contributions)
+                   bool pair, bool store_scores, bool store_contributions, bool spatial)
     : type(as<int>(config["type"])), n_bands(b),
       N_input(as<NumericMatrix>(config["counts"])),
       group_fractions(config["group_fractions"]),
@@ -77,7 +95,7 @@ struct VariableAnalysis {
       flags(config["flags"]), T_i(config["mass"]), P(config["shares"]),
       z(config["z"]), continuous(type==ContinuousIntervals || type==ContinuousExact),
       labels(config["exposure_labels"]),
-      A(b,MeasureCount,arma::fill::zeros), environments(store ? b : 0),
+      environments(store ? b : 0),
       interpolation(store && group_fractions.nrow()>0 ? b : 0),
       keep_env(store), indices(calculate), overall(calculate_overall),
       pairwise(pair), empty(b,false),
@@ -97,7 +115,12 @@ struct VariableAnalysis {
       site_mass = as<NumericVector>(config["site_mass"]);
     }
     M=P.size(); n_reporting_groups=labels.size();
-    for (int f = 0; f < MeasureCount; ++f) selected[f] = flags[f] != 0;
+    Selection ordinary{};
+    for (int f = 0; f < MeasureCount; ++f) {
+      ordinary[f] = flags[f] & 1;
+      starred[f] = flags[f] & 2;
+      selected[f] = ordinary[f] || starred[f];
+    }
     P_reporting.assign(n_reporting_groups, 0.0);
     for (int g=0; g<M; ++g) {
       seg_add_group_mass(P_reporting,g,P[g]);
@@ -109,14 +132,14 @@ struct VariableAnalysis {
       if(P[g]>0) ++K;
     }
     if(M) Q.back()=1.0;
-    F_prefix.assign(M,0.0);
-    for(int g=1;g<M;++g) F_prefix[g]=F_prefix[g-1]+(z[g]-z[g-1])*Q[g-1];
-    seg_initialize_normalizers();
+    const bool scoring = (indices || keep_scores || keep_contributions) &&
+      (selected[Information] || selected[Diversity] || selected[Root] || selected[Dissimilarity]);
+
     if(indices && flags[Exposure]) {
       if(continuous && env_type==Quantiles) rank_acc.zeros(n_reporting_groups,env_columns,b);
       else exposure_acc.zeros(n_reporting_groups,n_reporting_groups,b);
     }
-    if((indices || keep_scores || keep_contributions) && pairwise) {
+    if(scoring && pairwise) {
       const int pair_groups=continuous ? n_reporting_groups : M;
       for(int a=0;a<pair_groups-1;++a) for(int c=a+1;c<pair_groups;++c) {
         pairs.push_back({a,c});
@@ -125,42 +148,72 @@ struct VariableAnalysis {
         const double sum = pa + pc;
         const std::array<double, 2> P_ab{sum > 0 ? pa/sum : 0,
                                         sum > 0 ? pc/sum : 0};
-        pair_normalizers.push_back(seg_index_normalizers(P_ab, pa > 0 && pc > 0 ? 2 : 1));
+        pair_normalizers.push_back(seg_index_normalizers(P_ab, pa > 0 && pc > 0 ? 2 : 1, selected));
       }
-      if(indices) A_pair.zeros(pairs.size(),MeasureCount,b);
     }
     if(keep_env) for(int band=0;band<b;++band) {
       environments[band]=NumericMatrix(n,env_columns);
       if(group_fractions.nrow()>0) interpolation[band]=NumericMatrix(n,3);
     }
-    if(keep_scores) {
-      if(overall) scores_overall = seg_allocate_local_output(n, false);
-      if(pairwise) scores_pairwise = seg_allocate_local_output(n, true);
+    const List settings=config["settings"];
+    need_overall = overall && scoring && (type==Categorical || selected[Information] ||
+      selected[Diversity] || selected[Root]);
+    const bool experienced_ref = spatial && as<std::string>(settings["reference"])=="experienced";
+    if (need_overall && !experienced_ref) seg_initialize_normalizers();
+    // Both families share one local variation score. Only starred indices need a tangent.
+    if (scoring && (ordinary[Information] || ordinary[Diversity] || ordinary[Root] || ordinary[Dissimilarity]))
+      families_to_score.emplace_back(ordinary,b,pairs.size(),experienced_ref,false);
+    if (scoring && (starred[Information] || starred[Diversity] || starred[Root]))
+      families_to_score.emplace_back(starred,b,pairs.size(),false,true);
+    for (auto& m : families_to_score) {
+      if (m.dispersion) {
+        if (need_overall) experienced.zeros(M,b);
+        if (pairwise) pair_mean.zeros(pairs.size(),b);
+        if (selected[Dissimilarity] && ((overall && type==Categorical) || !pairs.empty())) {
+          const int groups = continuous ? n_reporting_groups : M;
+          // Reuse retained shares. Quantiles cannot recover reporting-group shares.
+          reuse_env=store && env_type==Shares && env_columns==groups;
+          // For binary groups the complement follows from the first share.
+          for (int band=0; band<b; ++band) {
+            if (reuse_env) d_shares.emplace_back(as<NumericMatrix>(environments[band]));
+            else d_shares.emplace_back(n,groups==2 ? 1 : groups);
+          }
+        }
+      }
+      need_divergence |= m.divergence;
+      if (m.divergence && need_overall)
+        tangent=seg_tangent(type,P,K,Q,z,normalizers,starred);
+      if (keep_scores) {
+        if (overall) m.scores=seg_allocate_local_output(n,false,m.active);
+        if (pairwise) m.pair_scores=seg_allocate_local_output(n,true,m.active);
+      }
+      if (keep_contributions) {
+        if (overall) m.contributions=seg_allocate_local_output(n,false,m.active);
+        if (pairwise) m.pair_contributions=seg_allocate_local_output(n,true,m.active);
+      }
     }
-    if(keep_contributions) {
-      if(overall) contributions_overall = seg_allocate_local_output(n, false);
-      if(pairwise) contributions_pairwise = seg_allocate_local_output(n, true);
-    }
+    if (continuous && !pairs.empty() && (keep_contributions || !d_shares.empty()))
+      reporting_mass.zeros(n,n_reporting_groups);
   }
 
   void seg_initialize_normalizers() {
-    if(type == Categorical) normalizers = seg_index_normalizers(P, K);
+    if(type == Categorical) normalizers = seg_index_normalizers(P, K, selected);
     else if(type == ContinuousIntervals) {
       normalizers[Information] = 0.5;
       normalizers[Diversity] = 1.0/6;
       normalizers[Root] = pi/4;
     } else for(int g = 0; g < M-1; ++g) {
       const double width = type == Ordinal ? 1.0 : z[g+1]-z[g];
-      for(int f : {Information, Diversity, Root})
+      for(int f : {Information, Diversity, Root}) if (selected[f])
         normalizers[f] += width * seg_cdf_score(Q[g], f);
     }
-    normalizers[Dissimilarity] = 2 * normalizers[Diversity];
+
   }
 
-  List seg_allocate_local_output(int n, bool pair_output) const {
+  List seg_allocate_local_output(int n, bool pair_output, const Selection& active) const {
     List out;
-    const char* keys[MeasureCount] = {"p", "h", "r", "d", "s"};
-    for(int f : {Information, Diversity, Root, Dissimilarity}) if(selected[f]) {
+    for(int f : {Information, Diversity, Root, Dissimilarity}) if(active[f]) {
+      if (f==Dissimilarity && !pair_output && type!=Categorical) continue;
       List by_band(n_bands);
       for(int b = 0; b < n_bands; ++b) {
         if(pair_output) {
@@ -174,29 +227,6 @@ struct VariableAnalysis {
     return out;
   }
 
-  void seg_retain_scores(int i, int b, const Scores& a_i, double focal_population,
-                     double population, const Scores& refs, bool constant,
-                     List& score_output, List& contribution_output, int pair = -1) {
-    const char* keys[MeasureCount] = {"p", "h", "r", "d", "s"};
-    for(int f : {Information, Diversity, Root, Dissimilarity}) if(selected[f]) {
-      if(keep_scores) {
-        List by_band = score_output[keys[f]];
-        if(pair < 0) { NumericVector values = by_band[b]; values[i] = a_i[f]; }
-        else { NumericMatrix values = by_band[b]; values(i,pair) = a_i[f]; }
-      }
-      if(keep_contributions) {
-        double value = NA_REAL;
-        if(!constant && refs[f] > 0) {
-          const double normalized = a_i[f] / refs[f];
-          value = (focal_population / population) *
-            (f == Dissimilarity ? normalized : 1-normalized);
-        }
-        List by_band = contribution_output[keys[f]];
-        if(pair < 0) { NumericVector values = by_band[b]; values[i] = value; }
-        else { NumericMatrix values = by_band[b]; values(i,pair) = value; }
-      }
-    }
-  }
 
   void seg_add_group_mass(std::vector<double>& out, int g, double value) const {
     if(group_fractions.nrow()>0) {
@@ -216,22 +246,6 @@ struct VariableAnalysis {
     return N.n_rows ? N(i,g) : (code[i]==g ? T_i[i] : 0);
   }
 
-  double seg_regional_cdf_antiderivative(double x) const {
-    if(M==0 || x<=z[0]) return 0;
-    auto it=std::upper_bound(z.begin(),z.end(),x);
-    int g=int(it-z.begin())-1;
-    return F_prefix[g]+(x-z[g])*Q[g];
-  }
-
-  double seg_integrate_step_deviation(double a,double b,double p) const {
-    if(a>=b) return 0;
-    const auto it=std::upper_bound(Q.begin(),Q.end(),p);
-    const double cross=it==Q.end() ? 1.0 : z[int(it-Q.begin())];
-    const double split=std::max(a,std::min(b,cross));
-    const double left=seg_regional_cdf_antiderivative(split)-seg_regional_cdf_antiderivative(a);
-    const double right=seg_regional_cdf_antiderivative(b)-seg_regional_cdf_antiderivative(split);
-    return std::max(0.0,p*(split-a)-left+right-p*(b-split));
-  }
 
   // Retain only the requested presentation. Index calculations below continue
   // to use the complete p/sparse distribution for this focal row and band.
@@ -358,17 +372,15 @@ struct VariableAnalysis {
     double C = 0;
     for(int g = 0; g < M-1; ++g) {
       C = std::min(1.0, C+p[g]);
-      seg_add_scores(a_i, seg_cdf_scores(C, Q[g], selected));
+      seg_add_scores(a_i, seg_cdf_scores(C, selected));
     }
     return a_i;
   }
 
   Scores seg_integrate_step_scores(double C, double z_left, double z_right) const {
-    Scores a = seg_cdf_scores(C, 0.5, selected);
+    Scores a = seg_cdf_scores(C, selected);
     const double width = z_right-z_left;
     for(int f : {Information, Diversity, Root}) a[f] *= width;
-    if(selected[Dissimilarity])
-      a[Dissimilarity] = seg_integrate_step_deviation(z_left, z_right, C);
     return a;
   }
 
@@ -383,8 +395,6 @@ struct VariableAnalysis {
         C = std::min(1.0, C+item.second);
         previous = next;
       }
-      if(selected[Dissimilarity])
-        a_i[Dissimilarity] += seg_integrate_step_deviation(previous, 1.0, 1.0);
     } else {
       double Q_left = 0;
       for(int g = 0; g < M; ++g) {
@@ -397,14 +407,34 @@ struct VariableAnalysis {
     return a_i;
   }
 
-  void seg_accumulate_scores(const Scores& a_i, double focal_population, int b,
-                         int pair = -1) {
-    if(pair < 0) {
-      for(int f : {Information, Diversity, Root, Dissimilarity}) if(selected[f])
-        A(b,f) += focal_population * a_i[f];
-    } else {
-      for(int f : {Information, Diversity, Root, Dissimilarity}) if(selected[f])
-        A_pair(pair,f,b) += focal_population * a_i[f];
+  // Contributions use their final denominator only after all sites are known.
+  // Until then their output buffers hold the corresponding unscaled scores.
+  void seg_record(int i, int b, double weight, const Scores& local,
+                  const Scores& height, int pair=-1) {
+    for (auto& m : families_to_score) {
+      List& scores = pair<0 ? m.scores : m.pair_scores;
+      List& contributions = pair<0 ? m.contributions : m.pair_contributions;
+      for (int f : {Information, Diversity, Root, Dissimilarity}) {
+        if (!m.active[f] || (f==Dissimilarity && (m.dispersion || (pair<0 && type!=Categorical)))) continue;
+        const double value = m.divergence && f!=Dissimilarity ? height[f]-local[f] : local[f];
+        if (indices && weight>0) {
+          if (pair<0) m.A(b,f)+=weight*value;
+          else m.A_pair(pair,f,b)+=weight*value;
+        }
+        if (keep_scores || keep_contributions) {
+          const R_xlen_t pos = i + (pair<0 ? 0 : T_i.size()*pair);
+          if (keep_scores) {
+            List bands=scores[keys[f]];
+            NumericVector values=bands[b];
+            values[pos]=value;
+          }
+          if (keep_contributions) {
+            List bands=contributions[keys[f]];
+            NumericVector values=bands[b];
+            values[pos]=value;
+          }
+        }
+      }
     }
   }
 
@@ -456,33 +486,24 @@ struct VariableAnalysis {
     if(!need_scores || (T_i[i]<=0 && !keep_scores && !keep_contributions)) return;
     if(local<=0) {
       if(T_i[i]>0) empty[band]=true;
-      else if(keep_contributions) {
-        // A location with zero focal population has zero additive weight.
-        const char* keys[MeasureCount] = {"p", "h", "r", "d", "s"};
-        for(int f : {Information, Diversity, Root, Dissimilarity}) if(selected[f]) {
-          if(overall && normalizers[f]>0 &&
-              (type==ContinuousIntervals || K>1)) {
-            List by_band = contributions_overall[keys[f]];
-            NumericVector values = by_band[band];
-            values[i] = 0;
-          }
-          if(pairwise) {
-            List by_band = contributions_pairwise[keys[f]];
-            NumericMatrix values = by_band[band];
-            for(std::size_t pair=0; pair<pairs.size(); ++pair)
-              if(pair_normalizers[pair][f]>0) values(i,pair) = 0;
-          }
-        }
-      }
+      if (!reuse_env && !d_shares.empty()) d_shares[band](i,0)=NA_REAL;
       return;
     }
-    if(overall) {
+    if(need_overall) {
       const Scores a_i = type == Categorical ? seg_categorical_scores(p) :
         type == Ordinal ? seg_ordinal_scores(p) : seg_continuous_scores(p, sparse);
-      if(indices && T_i[i]>0) seg_accumulate_scores(a_i, T_i[i], band);
-      if(keep_scores || keep_contributions)
-        seg_retain_scores(i, band, a_i, T_i[i], T, normalizers,
-          type != ContinuousIntervals && K<2, scores_overall, contributions_overall);
+      Scores height{};
+      if (experienced.n_elem || !tangent.empty()) {
+        auto add = [&](int g, double share) {
+          if (experienced.n_elem) experienced(g,band)+=T_i[i]*share;
+          if (!tangent.empty()) for (int f : {Information,Diversity,Root})
+            if (starred[f]) height[f]+=share*tangent[g][f];
+        };
+        if (type==ContinuousExact) {
+          for (const auto& item : sparse) add(item.first,item.second);
+        } else for (int g=0;g<M;++g) add(g,p[g]);
+      }
+      seg_record(i,band,T_i[i],a_i,height);
     }
     std::vector<double> local_group, focal_group;
     if(flags[Exposure] || (pairwise && continuous)) {
@@ -511,6 +532,13 @@ struct VariableAnalysis {
         }
       }
     }
+    if (reporting_mass.n_elem && band==0) for (int g=0;g<n_reporting_groups;++g)
+      reporting_mass(i,g)=focal_group[g];
+    if (!d_shares.empty() && !reuse_env) {
+      NumericMatrix& shares=d_shares[band];
+      const auto& group = continuous ? local_group : p;
+      for (int g=0;g<shares.ncol();++g) shares(i,g)=group[g];
+    }
     if(pairwise) for(std::size_t index=0;index<pairs.size();++index) {
       int a=pairs[index].first,b=pairs[index].second;
       double weight=continuous ? focal_group[a]+focal_group[b] : focal(i,a)+focal(i,b);
@@ -519,44 +547,169 @@ struct VariableAnalysis {
       const double pb = continuous ? P_reporting[b] : P[b];
       if(pa<=0 || pb<=0) continue;
       if(weight<=0 && !keep_scores && !keep_contributions) continue;
-      Scores a_i{};
-      if(local_pair>0) {
-        const double u_ab = (continuous ? local_group[a] : p[a])/local_pair;
-        const std::array<double, 2> p_ab{u_ab, 1-u_ab};
-        const std::array<double, 2> P_ab{pa/(pa+pb), pb/(pa+pb)};
-        a_i = seg_local_scores(p_ab, P_ab, selected, 2);
-        if(indices && weight>0) seg_accumulate_scores(a_i, weight, band, index);
-      } else if(weight>0) continue;
-      if(keep_scores || keep_contributions) {
-        seg_retain_scores(i, band, a_i, weight, T*(pa+pb), pair_normalizers[index],
-          false, scores_pairwise, contributions_pairwise, index);
-        if(local_pair<=0 && keep_scores) {
-          const char* keys[MeasureCount] = {"p", "h", "r", "d", "s"};
-          for(int f : {Information, Diversity, Root, Dissimilarity}) if(selected[f]) {
-            List by_band = scores_pairwise[keys[f]];
-            NumericMatrix values = by_band[band];
-            values(i,index) = NA_REAL;
-          }
-        }
+      if(local_pair<=0) continue;
+      const double u = (continuous ? local_group[a] : p[a])/local_pair;
+      const double r = pa/(pa+pb);
+      if (pair_mean.n_elem) pair_mean(index,band)+=weight*u;
+      const std::array<double,2> p_ab{u,1-u}, P_ab{r,1-r};
+      const Scores local_scores=seg_local_scores(p_ab,P_ab,selected,2);
+      Scores height{};
+      if (need_divergence) {
+        const Scores& ref=pair_normalizers[index];
+        if (starred[Information]) height[Information]=-u*std::log(r)-(1-u)*std::log1p(-r);
+        if (starred[Diversity]) height[Diversity]=ref[Diversity]+2*(1-2*r)*(u-r);
+        if (starred[Root]) height[Root]=ref[Root]*0.5*(u/r+(1-u)/(1-r));
       }
+      seg_record(i,band,weight,local_scores,height,index);
     }
   }
 
+  Scores seg_experienced_reference(int b) {
+    // Normalize once, on the same categories or rank axis as the regional CDF.
+    arma::vec mu(experienced.colptr(b),M,false,true);
+    mu /= T;
+    if (type==Categorical) return seg_index_normalizers(mu,K,selected);
+    Scores ref{};
+    double previous=0;
+    for (int g=0;g<M;++g) {
+      const double C = g==M-1 ? 1 : std::min(1.0,previous+mu[g]);
+      if (type==ContinuousIntervals) {
+        seg_add_scores(ref,seg_integrate_linear_scores(previous,C,g ? Q[g-1] : 0,Q[g],selected));
+      } else if (g+1<M) {
+        const double width=type==Ordinal ? 1 : z[g+1]-z[g];
+        const Scores v=seg_cdf_scores(C,selected);
+        for (int f : {Information,Diversity,Root}) ref[f]+=width*v[f];
+      }
+      previous=C;
+    }
+    return ref;
+  }
+
+  // Only dispersion D needs site shares after the mean is known. Revisit
+  // reporting shares, never neighbors, and derive each pair from those shares.
+  double seg_finish_index(IndexFamily& m, int b, int f, double denom, double total,
+                          int pair=-1) {
+    const bool paired=pair>=0;
+    const bool deferred=m.dispersion && f==Dissimilarity;
+    const bool ratio=!m.divergence && f!=Dissimilarity;
+    double sum=paired ? m.A_pair(pair,f,b) : m.A(b,f);
+    const bool valid=denom>0 && total>0 && !empty[b];
+    if (keep_contributions || deferred) {
+      const auto groups = paired ? pairs[pair] : std::make_pair(0,0);
+      const int a=groups.first, c=groups.second;
+      NumericVector contributions, scores;
+      NumericMatrix shares;
+      if (keep_contributions) {
+        List bands=(paired ? m.pair_contributions : m.contributions)[keys[f]];
+        contributions=as<NumericVector>(bands[b]);
+      }
+      if (deferred) {
+        shares=d_shares[b];
+        if (keep_scores) {
+          List bands=(paired ? m.pair_scores : m.scores)[keys[f]];
+          scores=as<NumericVector>(bands[b]);
+        }
+      }
+      const R_xlen_t offset=paired ? pair*T_i.size() : 0;
+      for (int i=0;i<T_i.size();++i) {
+        const double weight=!paired ? T_i[i] : continuous ?
+          reporting_mass(i,a)+reporting_mass(i,c) : focal(i,a)+focal(i,c);
+        const R_xlen_t pos=offset+i;
+        double score=0;
+        if (deferred) {
+          if (shares.ncol()==1 && (paired || M==2)) {
+            const double mean=paired ? pair_mean(pair,b) : experienced(0,b);
+            score=2*std::abs(shares(i,0)-mean);
+          } else if (paired) {
+            const double mass=shares(i,a)+shares(i,c);
+            score=mass>0 && total>0 ? 2*std::abs(shares(i,a)/mass-pair_mean(pair,b)) : NA_REAL;
+          } else {
+            double mass=0;
+            for (int g=0;g<M;++g) {
+              score+=std::abs(shares(i,g)-experienced(g,b));
+              mass+=shares(i,g);
+            }
+            if (!(mass>0)) score=NA_REAL;
+          }
+          if (weight>0) sum+=weight*score;
+          if (keep_scores) scores[pos]=score;
+        } else score=contributions[pos];
+        if (keep_contributions) {
+          contributions[pos]=!valid ? NA_REAL : weight==0 ? 0 :
+            (weight/total)*(ratio ? 1-score/denom : score/denom);
+        }
+      }
+    }
+    if (!valid) return NA_REAL;
+    const double value=sum/(total*denom);
+    return ratio ? 1-value : value;
+  }
+
+  List seg_finalize_family(IndexFamily& m, bool constant) {
+    List overall_out, pairwise_out, refs;
+    const int groups=continuous ? n_reporting_groups : M;
+    std::vector<Scores> reference(n_bands,normalizers);
+    if (need_overall && m.dispersion)
+      for (int b=0;b<n_bands;++b) reference[b]=seg_experienced_reference(b);
+
+    if (need_overall) for (int f : {Dissimilarity,Diversity,Information,Root}) {
+      if (!m.active[f] || (f==Dissimilarity && type!=Categorical)) continue;
+      NumericVector out(n_bands), denominators(n_bands);
+      for (int b=0;b<n_bands;++b) {
+        denominators[b]=constant ? 0 : reference[b][f];
+        out[b]=seg_finish_index(m,b,f,denominators[b],T);
+      }
+      refs[measures[f]]=denominators;
+      if (indices) overall_out[keys[f]]=out;
+    }
+
+    if (pairwise) for (int f : {Dissimilarity,Diversity,Information,Root}) {
+      if (!m.active[f] || !(indices || keep_scores || keep_contributions)) continue;
+      List matrices(n_bands);
+      for (int b=0;b<n_bands;++b) {
+        NumericMatrix out(groups,groups);
+        std::fill(out.begin(),out.end(),NA_REAL);
+        for (std::size_t j=0;j<pairs.size();++j) {
+          const int a=pairs[j].first,c=pairs[j].second;
+          const double pa=continuous ? P_reporting[a] : P[a];
+          const double pc=continuous ? P_reporting[c] : P[c];
+          if (pa<=0 || pc<=0) continue;
+          const double total=T*(pa+pc);
+          double denom=pair_normalizers[j][f];
+          if (m.dispersion) {
+            const double u=pair_mean(j,b);
+            if (f==Information) denom=seg_entropy_term(u)+seg_entropy_term(1-u);
+            else if (f==Root) denom=std::sqrt(u*(1-u));
+            else denom=(f==Dissimilarity ? 4 : 2)*u*(1-u);
+          }
+          out(a,c)=out(c,a)=seg_finish_index(m,b,f,denom,total,j);
+        }
+        matrices[b]=out;
+      }
+      if (indices) pairwise_out[keys[f]]=matrices;
+    }
+    List out=List::create(_["indices"]=List::create(_["overall"]=overall_out,
+      _["pairwise"]=pairwise_out),_["normalizers"]=refs);
+    if (keep_scores) out["scores"]=List::create(_["overall"]=m.scores,
+      _["pairwise"]=m.pair_scores);
+    if (keep_contributions) out["contributions"]=List::create(
+      _["overall"]=m.contributions,_["pairwise"]=m.pair_contributions);
+    return out;
+  }
+
   List seg_finalize_results() {
-    List overall_out, pairwise_out, rank_summary;
-    const char* names[MeasureCount]={"p","h","r","d","s"};
+    List families, exposure, rank_summary;
     CharacterVector status(n_bands);
     const bool constant=type==ContinuousIntervals ? false : K<2;
-    for(int b=0;b<n_bands;++b) status[b]=empty[b] ? "empty_environment" :
-      (constant ? "constant" : "ok");
-    if(indices && overall) for(int f:{Dissimilarity,Diversity,Information,Root}) if(flags[f]) {
-      NumericVector out(n_bands,NA_REAL);
-      for(int b=0;b<n_bands;++b) if(!empty[b] && !constant && normalizers[f]>0) {
-        const double value=A(b,f)/(T*normalizers[f]);
-        out[b]=f==Dissimilarity ? value : 1-value;
+    for(int b=0;b<n_bands;++b) {
+      status[b]=empty[b] ? "empty_environment" : (constant ? "constant" : "ok");
+      for (std::size_t j=0;j<pair_mean.n_rows;++j) {
+        const auto [a,c]=pairs[j];
+        const double mass=continuous ? P_reporting[a]+P_reporting[c] : P[a]+P[c];
+        if (mass>0) pair_mean(j,b)=std::clamp(pair_mean(j,b)/(T*mass),0.0,1.0);
       }
-      overall_out[names[f]]=out;
     }
+    for (auto& m : families_to_score) families[m.divergence ? "starred" : "ordinary"]=seg_finalize_family(m,constant);
     if(indices && flags[Exposure] && continuous && env_type==Quantiles) {
       rank_summary=List(n_bands);
       for(int b=0;b<n_bands;++b) {
@@ -579,55 +732,18 @@ struct VariableAnalysis {
               T_i.size()+M, "Exposure") : NA_REAL;
         out.attr("dimnames")=List::create(labels,labels); matrices[b]=out;
       }
-      overall_out["p"]=matrices;
+      exposure=matrices;
     }
-    if(indices && pairwise) for(int f:{Dissimilarity,Diversity,Information,Root}) if(flags[f]) {
-      List matrices(n_bands);
-      for(int b=0;b<n_bands;++b) {
-        const int pair_groups=continuous ? n_reporting_groups : M;
-        NumericMatrix out(pair_groups,pair_groups); std::fill(out.begin(),out.end(),NA_REAL);
-        for(std::size_t index=0;index<pairs.size();++index) {
-          int a=pairs[index].first,c=pairs[index].second;
-          const double pa=continuous ? P_reporting[a] : P[a];
-          const double pc=continuous ? P_reporting[c] : P[c];
-          if(pa<=0 || pc<=0 || empty[b]) continue;
-          const double t=T*(pa+pc);
-          const double denominator=pair_normalizers[index][f];
-          const double v=A_pair(index,f,b)/(t*denominator);
-          out(a,c)=out(c,a)=f==Dissimilarity ? v : 1-v;
-        }
-        matrices[b]=out;
-      }
-      pairwise_out[names[f]]=matrices;
-    }
-    List refs=List::create(_["information"]=normalizers[Information],_["diversity"]=normalizers[Diversity],
-                          _["dissimilarity"]=normalizers[Dissimilarity],_["square_root"]=normalizers[Root]);
     List knn_summary;
     if(has_knn) knn_summary=List::create(_["requested"]=knn_target,
       _["min_population"]=knn_min,_["max_population"]=knn_max,
       _["min_radius"]=radius_min,_["max_radius"]=radius_max);
-    List out = List::create(_["indices"]=List::create(_["overall"]=overall_out,
-                        _["pairwise"]=pairwise_out),
+    List out = List::create(_["families"]=families, _["exposure"]=exposure,
                         _["env"]=keep_env ? static_cast<SEXP>(environments) : R_NilValue,
                         _["rank_summary"]=rank_summary,
                         _["interpolation"]=interpolation,
-                        _["status"]=status,_["normalizers"]=refs,
+                        _["status"]=status,
                         _["knn"]=has_knn ? static_cast<SEXP>(knn_summary) : R_NilValue);
-    if(keep_scores) out["scores"] = List::create(
-      _["overall"]=scores_overall, _["pairwise"]=scores_pairwise);
-    if(keep_contributions) {
-      for(List store : {contributions_overall, contributions_pairwise}) {
-        for(int f=0; f<store.size(); ++f) {
-          List by_band = store[f];
-          for(int b=0; b<n_bands; ++b) if(empty[b]) {
-            NumericVector values = by_band[b];
-            std::fill(values.begin(), values.end(), NA_REAL);
-          }
-        }
-      }
-      out["contributions"] = List::create(
-        _["overall"]=contributions_overall, _["pairwise"]=contributions_pairwise);
-    }
     return out;
   }
 };
@@ -657,7 +773,8 @@ List seg_engine_cpp(NumericMatrix coords, List variables,
     const int sites = search == NoSearch ? as<NumericVector>(config["mass"]).size() : n;
     models.emplace_back(new VariableAnalysis(config,sites,B,output!="indices",
       output!="localenv",scope!="pairwise",scope!="overall",
-      as<bool>(settings["keep_scores"]),as<bool>(settings["keep_contributions"])));
+      as<bool>(settings["keep_scores"]),as<bool>(settings["keep_contributions"]),
+      search!=NoSearch));
   }
   const bool knn = neighbors==PopulationNearest;
   const bool reuse_radius_weights = !knn && B > 1 &&

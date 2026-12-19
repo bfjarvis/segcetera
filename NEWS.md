@@ -1,5 +1,8 @@
 # segcetera 1.0.0
 
+- `seg()` now defaults to `method = "dispersion"`, using the population-weighted mean local composition. Select `"variation_ratio"` for the previous regional calculation, `"divergence"` for regional discrepancies, or `"all"` to compare methods using shared neighborhoods.
+- Dissimilarity is now a categorical overall measure. Pairwise dissimilarity remains available for categorical, ordinal and continuous variables.
+
 - Use `weight` for observation weights in `seg()`, variable specifications and `seg_default_bands()`, and `kernel` for distance weighting. The equal-distance-weight option is now `kernel = "uniform"`.
 
 - Added conventional segregation for count tables without coordinates. Use `unit` to group microdata or weighted long-form counts within cases.

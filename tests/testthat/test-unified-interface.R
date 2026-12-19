@@ -148,7 +148,9 @@ test_that("interval membership and counts give the same continuous calculation",
     expect_identical(r$analyses$members$definition$type,"continuous")
     expect_identical(r$analyses$members$definition$representation,"intervals")
     expect_identical(r$analyses$members$definition$method,"linear_cdf")
-    expect_equal(r$analyses$members$normalizers$information,.5)
+    ref <- r$analyses$members$normalizers$information
+    expect_equal(ref[c(1, 3)], c(.5, .5))
+    expect_lt(ref[2], .5)
     expect_equal(r$diagnostics$focal_searches,nrow(d))
     for (what in c("indices", "exposure", "env")) {
       expect_false(any(c("representation", "type", "method") %in%

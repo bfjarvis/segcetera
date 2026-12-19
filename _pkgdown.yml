@@ -27,7 +27,7 @@ navbar:
       menu:
       - text: Simulating and measuring segregation
         href: articles/segcetera-simulation.html
-      - text: "segcetera + tidycensus: Pittsburgh"
+      - text: "segcetera + tidycensus"
         href: articles/segcetera-pittsburgh.html
     advanced:
       text: Advanced

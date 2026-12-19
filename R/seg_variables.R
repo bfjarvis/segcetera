@@ -261,6 +261,8 @@ seg_continuous <- function(vars,
   intervals <- identical(spec$representation, "intervals")
   exact <- spec$type == "continuous" && !intervals
   selected <- spec$measures
+  # The engine shares local scores: bit 1 requests the ordinary index, bit 2 its divergence.
+  families <- c("exposure", "information", "diversity", "dissimilarity", "square_root")
   code <- rep(-1L, n)
   scores <- numeric()
   if (!is.null(spec$counts)) {
@@ -363,8 +365,8 @@ seg_continuous <- function(vars,
        exposure_map = as.integer(exposure$map), exposure_labels = exposure$labels,
        env_type = localenv$type, env_probs = localenv$probs,
        env_map = localenv$map, env_columns = length(localenv$definition$labels),
-       flags = as.integer(c("exposure", "information", "diversity", "dissimilarity",
-                            "square_root") %in% selected),
+       flags = as.integer(families %in% selected) +
+         2L * (paste0(families, "*") %in% selected),
        metadata = list(type = spec$type, representation = spec$representation,
                        interpolation = spec$interpolation,
                        method = method, measures = selected,

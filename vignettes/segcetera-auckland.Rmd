@@ -1,8 +1,8 @@
 ---
-title: "Getting started with segcetera: Residential segregation in Auckland"
+title: "Getting started with segcetera: Measuring segregation from area counts"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Getting started with segcetera: Residential segregation in Auckland}
+  %\VignetteIndexEntry{Getting started with segcetera: Measuring segregation from area counts}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -18,7 +18,9 @@ knitr::opts_chunk$set(
 
 # Introduction
 
-How segregated were Korean residents from other residents of Auckland in 2006? And how much does the answer depend on how we define a neighborhood?
+Suppose we have a table of population counts, with one row per census tract and one column for each of two groups. How segregated are the two groups across tracts? And how much does the answer change if we include people living just across a tract boundary in our definition of a neighborhood?
+
+We can answer the first question with the counts alone. For the second, we'll also need to know where the tracts are. Here we'll start with a shapefile that already has the counts attached, so we can do both with the same data.
 
 This vignette uses area-unit data for Auckland, New Zealand, from the [example files in the original `seg` repository](https://github.com/syunhong/seg/tree/d01d6c6126851ff99e415549f547cd2fea1e9973/test_data). The files are included with `segcetera` so the examples can be run offline.
 
@@ -28,7 +30,9 @@ library(sf)
 library(ggplot2)
 ```
 
-# Load the Auckland Data
+# Load the data
+
+In the Auckland example, the rows represent census area units. We'll look at how segregated Korean residents were from other residents in 2006.
 
 We can use `system.file()` to find the shapefile installed with the package and read it with `sf`. The shapefile contains counts for Korean residents and total population in 1991, 1996, 2001, and 2006.
 
@@ -54,18 +58,20 @@ summary(auck[, c("Korean", "Non_Korean", "korean_share")])
 
 # Plot Raw Population Data
 
-The raw map shows the share of residents identified as Korean in each area
-unit.
+The raw map shows the share of residents identified as Korean in each area unit. We'll use the same color scheme throughout, with darker shades of blue indicating larger shares.
 
 ```{r raw-map}
+share_scale <- scale_fill_gradient(
+  name = "Korean share",
+  low = "#e5f1fa", high = "#082c58",
+  labels = function(x) paste0(round(100 * x, 1), "%"),
+  transform = "sqrt", na.value = "grey90"
+)
+
 ggplot(auck) +
-  geom_sf(aes(fill = korean_share), color = NA) +
-  scale_fill_viridis_c(
-    labels = function(x) paste0(round(100 * x, 1), "%"),
-    transform = "sqrt"
-  ) +
-  labs(fill = "Korean share") +
-  theme_minimal()
+  geom_sf(aes(fill = korean_share, color = after_scale(fill)), linewidth = 0.2) +
+  share_scale +
+  theme_void()
 ```
 
 
@@ -128,7 +134,7 @@ Here we specify `output = "full"` to get both the indices and the local environm
 (auck_poly_ind <- as.data.frame(auck_poly_seg, what = "indices"))
 ```
 
-At a bandwidth of zero we recover the conventional indices we calculated above. At 1 km, dissimilarity is still about 0.492. By 5 km, it has fallen to about 0.371.
+At a bandwidth of zero we recover the conventional indices we calculated above. At 1 km, dissimilarity is still about 0.491. By 5 km, it has fallen to about 0.369.
 
 ## Mapping local environments
 
@@ -140,13 +146,9 @@ auck_poly_env <- st_as_sf(auck_poly_seg) |>
   dplyr::mutate(Korean_Share = value)
 
 ggplot(auck_poly_env) +
-  geom_sf(aes(fill = Korean_Share), color = NA) +
-  scale_fill_viridis_c(
-    labels = function(x) paste0(round(100 * x, 1), "%"),
-    transform = "sqrt"
-  ) +
+  geom_sf(aes(fill = Korean_Share, color = after_scale(fill)), linewidth = 0.2) +
+  share_scale +
   facet_wrap(~band, labeller = as_labeller(function(x) paste(x, "m"))) +
-  labs(fill = "Korean share") +
   theme_void()
 ```
 
@@ -298,15 +300,10 @@ auck_pycno_env$surface <- 'pycnophylactic'
 auck_env <- rbind(auck_poly_env, auck_grid_env, auck_pycno_env)
 
 auck_env |>
-  ggplot(aes(fill = Korean_Share)) +
-  geom_sf(color = NA) +
-  scale_fill_viridis_c(
-    labels = function(x) paste0(round(100 * x, 1), "%"),
-    na.value = "grey90",
-    transform = "sqrt"
-  ) +
+  ggplot() +
+  geom_sf(aes(fill = Korean_Share, color = after_scale(fill)), linewidth = 0.2) +
+  share_scale +
   facet_grid(rows = vars(surface), cols = vars(band), switch = "y") +
-  labs(fill = "local share") +
   theme_void()
 ```
 

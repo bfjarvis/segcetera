@@ -307,7 +307,7 @@ indices_R |>
 
 ## Using `segcetera`
 
-`segcetera` is designed to produce the same segregation measurements as those presented above. The question is: when we use `segcetera`, do we obtain the same results as our R implementation? We can produce the corresponding local environments and segregation measures in three calls to the `seg` function, which is the main workhorse in the `segcetera` package. We repeat the call for each weighting function, requesting `output="full"` to obtain both the segregation measures and the local environments.
+`segcetera` is designed to produce the same segregation measurements as those presented above. The question is: when we use `segcetera`, do we obtain the same results as our R implementation? We can produce the corresponding local environments and segregation measures in three calls to the `seg` function, which is the main workhorse in the `segcetera` package. We use `reference = "regional", measures = c("H", "D")` to match the regional reference above. We repeat the call for each weighting function, requesting `output="full"` to obtain both the segregation measures and the local environments.
 
 ```{r segcetera-indices}
 kernels <- c("uniform", "biweight", "exponential")
@@ -320,6 +320,7 @@ results_segcetera <- lapply(
       coords = c("x", "y"),
       bands = c(0, 1, 2, 3),
       kernel = kernel,
+      reference = "regional", measures = c("H", "D"),
       output = "full"
     )
   }

@@ -145,3 +145,8 @@ also contains a `knn` table: requested population, minimum/maximum selected
 population before distance weighting, and minimum/maximum neighborhood
 radius, by band across focal rows with positive eligible population.
 }
+\details{
+The result records the selected `reference`. With a regional
+  reference, divergence indices carry an asterisk in their measure names
+  (for example `information*`) and list keys (for example `"h*"`).
+}

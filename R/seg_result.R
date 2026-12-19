@@ -9,33 +9,46 @@
     config <- compiled[[i]]
     keep_env <- config$settings$output != "indices"
     analysis$settings <- config$settings
-    if (!is.null(analysis$scores) || !is.null(analysis$contributions)) {
-      labels <- config$pair_labels
+    labels <- config$pair_labels
+    if (config$settings$keep_scores || config$settings$keep_contributions) {
       pairs <- if (length(labels) > 1L) utils::combn(labels, 2) else
         matrix(character(), nrow = 2, ncol = 0)
       analysis$score_pairs <- data.frame(group_a = pairs[1, ], group_b = pairs[2, ])
-      for (what in c("scores", "contributions")) {
-        if (is.null(analysis[[what]])) next
+    }
+    # Each index has one key, shared across indices, scores and contributions.
+    analysis$indices <- list(overall = list(), pairwise = list())
+    if (config$settings$keep_scores) analysis$scores <- analysis$indices
+    if (config$settings$keep_contributions) analysis$contributions <- analysis$indices
+    analysis$normalizers <- list()
+    for (family in names(analysis$families)) {
+      values <- analysis$families[[family]]
+      suffix <- if (family == "starred") "*" else ""
+      for (name in names(values$normalizers))
+        analysis$normalizers[[paste0(name, suffix)]] <- values$normalizers[[name]]
+      for (what in c("indices", "scores", "contributions")) {
+        if (is.null(values[[what]])) next
         for (scope in c("overall", "pairwise")) {
-          analysis[[what]][[scope]] <- lapply(analysis[[what]][[scope]], function(z) {
+          store <- values[[what]][[scope]]
+          for (key in names(store)) {
+            z <- store[[key]]
+            if (what == "indices" && scope == "pairwise") {
+              z <- lapply(z, function(mat) {
+                dimnames(mat) <- list(labels, labels)
+                mat
+              })
+            }
             names(z) <- as.character(bands)
-            z
-          })
+            analysis[[what]][[scope]][[paste0(key, suffix)]] <- z
+          }
         }
       }
     }
-    for (group in c("overall", "pairwise")) {
-      analysis$indices[[group]] <- lapply(analysis$indices[[group]], function(z) {
-        names(z) <- as.character(bands)
-        z
-      })
+    analysis$families <- NULL
+    if (length(analysis$exposure)) {
+      names(analysis$exposure) <- as.character(bands)
+      analysis$indices$overall$p <- analysis$exposure
     }
-    for (key in names(analysis$indices$pairwise)) {
-      analysis$indices$pairwise[[key]] <- lapply(analysis$indices$pairwise[[key]], function(z) {
-        dimnames(z) <- list(config$pair_labels, config$pair_labels)
-        z
-      })
-    }
+    analysis$exposure <- NULL
     if (length(analysis$rank_summary)) {
       names(analysis$rank_summary) <- as.character(bands)
       analysis$rank_summary <- lapply(analysis$rank_summary, function(z) {
@@ -80,7 +93,7 @@
     case_analyses <- analyses[indices]
     names(case_analyses) <- names(prepared$variables)
     checked <- prepared$checked
-    result <- list(analyses = case_analyses, bands = bands,
+    result <- list(analyses = case_analyses, bands = bands, reference = settings$reference,
       coords = if (store_input) checked$coords else NULL,
       data = if (store_input) .seg_or_default(prepared$input$data, checked$data) else NULL,
       site = if (store_input) .seg_or_default(prepared$input$site,
@@ -165,6 +178,9 @@
 #'
 #' @param x A `seg_result`.
 #' @param variables Optional names of analyses to extract.
+#' @details The result records the selected `reference`. With a regional
+#'   reference, divergence indices carry an asterisk in their measure names
+#'   (for example `information*`) and list keys (for example `"h*"`).
 #' @param what Table to extract: `"indices"` for overall scalar indices,
 #'   `"pairwise"` for two-group indices, `"exposure"` for focal-group summaries,
 #'   `"env"` for stored local summaries, `"diagnostics"` for per-band status and
@@ -239,6 +255,7 @@ NULL
 #' @method print seg_result
 #' @export
 print.seg_result <- function(x, ...) {
+  cat("Reference:", x$reference, "\n")
   if (!is.null(x$cases)) {
     cat("\nSegregation across", length(x$cases), "cases and",
         length(x$cases[[1L]]$analyses), "variables\n")
@@ -307,7 +324,8 @@ as.data.frame.seg_result <- function(x, row.names = NULL, optional = FALSE,
   analyses <- x$analyses[selected_variables]
   schema <- .seg_result_schema(analyses, what)
   rows <- list()
-  keys <- c(d = "dissimilarity", h = "information", r = "diversity", s = "square_root")
+  keys <- c(d = "dissimilarity", h = "information", r = "diversity", s = "square_root",
+            "h*" = "information*", "r*" = "diversity*", "s*" = "square_root*")
   for (name in selected_variables) {
     analysis <- x$analyses[[name]]
     if (what %in% c("scores", "contributions") && is.null(analysis[[what]])) {
@@ -467,7 +485,7 @@ as.data.frame.seg_result <- function(x, row.names = NULL, optional = FALSE,
       statistic = stats$statistic[column], prob = stats$prob[column],
       value = as.vector(mat))))
   }
-  mat <- analysis$indices$overall$p[[b]]
+  mat <- .seg_or_default(analysis$exposure, analysis$indices$overall$p)[[b]]
   if (is.null(mat) || !length(mat)) return(list())
   list(data.frame(base,
     expand.grid(reference = rownames(mat), target = colnames(mat),

@@ -97,7 +97,7 @@ Each specification can override `measures`. The common selectors are
 family; the nominal measure is specifically relative diversity, not the other
 multigroup indices that share its binary reduction. `"all"` includes all five families.
 `scope = "overall"` selects categorical multigroup indices, ordinal
-cumulative-threshold indices, or continuous rank-order indices.
+cumulative-threshold indices, or continuous rank-order indices. Dissimilarity is available overall for categorical variables and pairwise for all three types.
 `scope = "pairwise"` selects comparisons between categorical/ordinal categories
 or resolved continuous groups; `"both"` is the default. Exposure is selected
 separately through `measures`.
@@ -330,7 +330,7 @@ the full-resolution continuous scalar indices and their normalizers unchanged.
 `result$analyses[[name]]` contains scalar and optional pairwise indices,
 exposure summaries, method metadata, actual normalizers, and per-band status.
 `as.data.frame()` returns compact identifiers and a single `value` column.
-Type, method, and representation remain in `analyses[[name]]$definition`;
+`result$reference` identifies the comparison population. With `reference = "regional"`, select starred measures such as `"H*"` alongside `"H"` to compare the two index definitions. With `"experienced"` they coincide, so the result contains just `"information"`. Type and representation remain in `analyses[[name]]$definition`;
 `what = "diagnostics"` extracts per-band status and kNN diagnostics.
 `output="full"` or `"localenv"` retains compact local summaries. Categorical
 and ordinal variables default to category shares. Continuous variables use one
