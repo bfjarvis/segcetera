@@ -12,7 +12,7 @@ seg(
   case = NULL,
   weight = NULL,
   measures = "all",
-  method = "dispersion",
+  reference = c("experienced", "regional"),
   bands = NULL,
   kernel = c("biweight", "uniform", "inverse", "exponential"),
   power = 3,
@@ -93,19 +93,20 @@ population-based default distance bands for radius neighborhoods.
 Network observed-value specifications default to one per row unless weights
 are supplied; count specifications always use their own row totals.}
 
-\item{measures}{A character vector naming measures to compute: "all",
-"exposure", "information", "diversity", "dissimilarity", or "square_root".
-`"all"` includes all five families. Aliases `"relative_diversity"` and
-`"variance_ratio"` select diversity. Dissimilarity applies to categorical
-overall indices and to pairwise comparisons for every variable type.}
+\item{measures}{Indices to compute. Use "H" (information), "R" (diversity),
+"S" (square_root), "D" (dissimilarity), or "exposure". Append "*" to
+H, R or S for the corresponding divergence index. Descriptive names
+such as "information" and "information*" also work. "all" (default)
+includes exposure and every distinct index for the chosen reference.
+D applies to categorical overall indices and all pairwise comparisons.}
 
-\item{method}{One or more of `"dispersion"` (default), `"variation_ratio"`,
-and `"divergence"`, or `"all"`. Dispersion measures variation around the
-population-weighted mean local composition. Variation ratios compare
-average local variation with regional variation (the earlier calculation).
-Divergence averages discrepancies from regional composition. The last two
-methods share regional dissimilarity. Methods agree for conventional units
-and share neighborhoods, exposures, and rank summaries.}
+\item{reference}{"experienced" (default) uses the population-weighted mean
+neighborhood composition at each band. Starred and unstarred indices
+then coincide. Each family is returned once under its unstarred name,
+with diversity-reduction scores and contributions. "regional" uses the
+composition of the whole population. H, R and S measure diversity
+reduction; H*, R* and S* measure normalized discrepancies from that
+composition. Exposure summaries are independent of this choice.}
 
 \item{bands}{Neighborhood thresholds. Omit for conventional units (band zero).
 With `neighbors = "radius"`, these
@@ -198,7 +199,7 @@ coordinates, data, and population are retained once if any variable stores
 environments.}
 
 \item{keep_scores}{Logical. Retain per-location H/R/S variation
-(regional tangent gaps for `method = "divergence"`) and
+(regional tangent gaps for starred measures) and
 D discrepancies, for the requested measures and scopes. Extract with
 `as.data.frame(result, what = "scores")`.}
 

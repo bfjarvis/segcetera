@@ -87,18 +87,19 @@
 #'   their case in a `case` column. With `case = NULL`, the usual result structure
 #'   and tables are unchanged. Grid/pycnophylactic surfaces are prepared per case
 #'   on the common source geometry, then aligned for shared searches.
-#' @param measures A character vector naming measures to compute: "all",
-#'   "exposure", "information", "diversity", "dissimilarity", or "square_root".
-#'   `"all"` includes all five families. Aliases `"relative_diversity"` and
-#'   `"variance_ratio"` select diversity. Dissimilarity applies to categorical
-#'   overall indices and to pairwise comparisons for every variable type.
-#' @param method One or more of `"dispersion"` (default), `"variation_ratio"`,
-#'   and `"divergence"`, or `"all"`. Dispersion measures variation around the
-#'   population-weighted mean local composition. Variation ratios compare
-#'   average local variation with regional variation (the earlier calculation).
-#'   Divergence averages discrepancies from regional composition. The last two
-#'   methods share regional dissimilarity. Methods agree for conventional units
-#'   and share neighborhoods, exposures, and rank summaries.
+#' @param measures Indices to compute. Use "H" (information), "R" (diversity),
+#'   "S" (square_root), "D" (dissimilarity), or "exposure". Append "*" to
+#'   H, R or S for the corresponding divergence index. Descriptive names
+#'   such as "information" and "information*" also work. "all" (default)
+#'   includes exposure and every distinct index for the chosen reference.
+#'   D applies to categorical overall indices and all pairwise comparisons.
+#' @param reference "experienced" (default) uses the population-weighted mean
+#'   neighborhood composition at each band. Starred and unstarred indices
+#'   then coincide. Each family is returned once under its unstarred name,
+#'   with diversity-reduction scores and contributions. "regional" uses the
+#'   composition of the whole population. H, R and S measure diversity
+#'   reduction; H*, R* and S* measure normalized discrepancies from that
+#'   composition. Exposure summaries are independent of this choice.
 #' @param bands Neighborhood thresholds. Omit for conventional units (band zero).
 #'   With `neighbors = "radius"`, these
 #'   are distance bandwidths in the units of `x`. With `neighbors = "knn"`,
@@ -179,7 +180,7 @@
 #'   coordinates, data, and population are retained once if any variable stores
 #'   environments.
 #' @param keep_scores Logical. Retain per-location H/R/S variation
-#'   (regional tangent gaps for `method = "divergence"`) and
+#'   (regional tangent gaps for starred measures) and
 #'   D discrepancies, for the requested measures and scopes. Extract with
 #'   `as.data.frame(result, what = "scores")`.
 #' @param keep_contributions Logical. Retain additive per-location index
@@ -325,7 +326,7 @@ seg <- function(
   case = NULL,
   weight = NULL,
   measures = "all",
-  method = "dispersion",
+  reference = c("experienced", "regional"),
   bands = NULL,
   kernel = c("biweight", "uniform", "inverse", "exponential"),
   power = 3,
@@ -369,12 +370,7 @@ seg <- function(
     }
   }
   call <- match.call()
-  methods <- c("dispersion", "variation_ratio", "divergence")
-  if (identical(method, "all")) method <- methods
-  if (!is.character(method) || !length(method) || any(!method %in% methods))
-    stop("Supply 'method' as dispersion, variation_ratio, divergence, or all",
-         call. = FALSE)
-  method <- unique(method)
+  reference <- match.arg(reference)
   dots <- list(...)
   if (!is.list(variables) || !length(variables) || is.null(names(variables)) ||
       anyNA(names(variables)) || any(!nzchar(names(variables))) ||
@@ -448,21 +444,34 @@ seg <- function(
   # and surface recompilation reuse these validated values.
   n <- nrow(checked$data)
   population <- if (supplied_population) .seg_mass(weight, checked$data, n)
-  valid_measures <- c("exposure", "information", "diversity", "dissimilarity", "square_root")
-  variables <- lapply(variables, function(spec) {
+  aliases <- c(H = "information", R = "diversity", D = "dissimilarity", S = "square_root",
+               "H*" = "information*", "R*" = "diversity*", "S*" = "square_root*",
+               relative_diversity = "diversity", variance_ratio = "diversity")
+  valid_measures <- c("exposure", unique(unname(aliases)))
+  noted <- FALSE
+  for (i in seq_along(variables)) {
+    spec <- variables[[i]]
     if (!is.null(spec$weight)) spec$weight <- .seg_mass(spec$weight, checked$data, n)
     selected <- .seg_or_default(spec$measures, measures)
-    selected[selected %in% c("relative_diversity", "variance_ratio")] <- "diversity"
+    short <- selected %in% names(aliases)
+    if (is.character(selected)) selected[short] <- aliases[selected[short]]
     if (!is.character(selected) || !length(selected) || anyNA(selected) ||
         any(!selected %in% c(valid_measures, "all")))
       stop("Unknown or empty measure selection", call. = FALSE)
-    spec$measures <- if ("all" %in% selected) valid_measures else unique(selected)
+    if (reference == "experienced" && !noted && any(endsWith(selected, "*"))) {
+      message("With the experienced reference, starred and unstarred indices coincide. ",
+              "Returning unstarred measures and their usual contributions.")
+      noted <- TRUE
+    }
+    if ("all" %in% selected) selected <- valid_measures
+    if (reference == "experienced") selected <- sub("[*]$", "", selected)
+    spec$measures <- unique(selected)
     if (spec$type != "categorical" && .seg_or_default(spec$scope, scope) == "overall" &&
         identical(spec$measures, "dissimilarity"))
       stop("Ordered variables support dissimilarity only for pairwise comparisons",
            call. = FALSE)
-    spec
-  })
+    variables[[i]] <- spec
+  }
   case_info <- if (!is.null(case)) .seg_case_inputs(checked, case, variables,
     population, if (relational) prepared_network$graph)
   inputs <- if (is.null(case_info)) {
@@ -568,7 +577,7 @@ seg <- function(
   }
   if (verbose && !conventional) message("Using ", search, " neighborhood search")
   compiled <- Map(function(config, spec) {
-    config$settings <- list(method = method, scope = .seg_or_default(spec$scope, scope),
+    config$settings <- list(reference = reference, scope = .seg_or_default(spec$scope, scope),
       output = .seg_or_default(spec$output, output),
       keep_scores = .seg_or_default(spec$keep_scores, keep_scores),
       keep_contributions = .seg_or_default(spec$keep_contributions, keep_contributions))
@@ -587,7 +596,7 @@ seg <- function(
                          if (relational) prepared_network$graph else list(), grid,
                          verbose = verbose)
   .seg_prepare_result(engine, prepared_cases, compiled,
-    settings = list(method = method, bands = as.numeric(bands), kernel = kernel, power = power,
+    settings = list(reference = reference, bands = as.numeric(bands), kernel = kernel, power = power,
       normalize = normalize, surface = surface, output = output,
       keep_scores = keep_scores, keep_contributions = keep_contributions,
       polygon_points = polygon_points,

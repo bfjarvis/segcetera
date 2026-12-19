@@ -68,12 +68,14 @@ inline double seg_G(const Local& p, const Regional& P, int K) {
 }
 
 template<class Vector>
-inline Scores seg_index_normalizers(const Vector& P, int K) {
+inline Scores seg_index_normalizers(const Vector& P, int K, const Selection& selected) {
   Scores out{};
-  out[Information] = seg_E(P);
-  out[Diversity] = seg_I(P);
-  out[Root] = K > 1 ? seg_G(P, P, K) : 0;
-  out[Dissimilarity] = 2 * out[Diversity];
+  if (selected[Information]) out[Information] = seg_E(P);
+  if (selected[Diversity] || selected[Dissimilarity]) {
+    out[Diversity] = seg_I(P);
+    out[Dissimilarity] = 2 * out[Diversity];
+  }
+  if (selected[Root] && K > 1) out[Root] = seg_G(P, P, K);
   return out;
 }
 
@@ -157,29 +159,29 @@ inline void seg_add_scores(Scores& out, const Scores& a) {
 // income distribution only visits its own nonzero values.
 template<class Vector>
 inline std::vector<Scores> seg_tangent(int type, const Vector& P, int K,
-    const std::vector<double>& Q, const Vector& z, const Scores& ref) {
+    const std::vector<double>& Q, const Vector& z, const Scores& ref, const Selection& starred) {
   const int m = P.size();
   std::vector<Scores> coef(m);
   Scores slope{}, center{};
   for (int g=m-1; g>=0; --g) {
     if (type == Categorical) {
       if (P[g] <= 0) continue;
-      coef[g][Information] = -std::log(P[g]);
-      coef[g][Diversity] = 1-2*P[g];
-      coef[g][Root] = ref[Root]/(K*P[g]);
+      if (starred[Information]) coef[g][Information] = -std::log(P[g]);
+      if (starred[Diversity]) coef[g][Diversity] = 1-2*P[g];
+      if (starred[Root]) coef[g][Root] = ref[Root]/(K*P[g]);
     } else if (type == ContinuousIntervals) {
       // Integration by parts: integral V'(q)(C(q)-q) dq =
       // -sum_g (p_g-P_g) mean_g(V), since C is linear within a bin.
       for (int f : {Information, Diversity, Root})
-        coef[g][f] = -seg_mean_linear_score(g ? Q[g-1] : 0, Q[g], f);
+        if (starred[f]) coef[g][f] = -seg_mean_linear_score(g ? Q[g-1] : 0, Q[g], f);
     } else {
       // Mass at g enters every cumulative share from cutoff g onward.
       const double q = Q[g];
       if (g+1<m && q>0 && q<1) {
         const double w = type == Ordinal ? 1 : z[g+1]-z[g];
-        slope[Information] += w*(std::log1p(-q)-std::log(q));
-        slope[Diversity] += w*(1-2*q);
-        slope[Root] += w*(1-2*q)/std::sqrt(q*(1-q));
+        if (starred[Information]) slope[Information] += w*(std::log1p(-q)-std::log(q));
+        if (starred[Diversity]) slope[Diversity] += w*(1-2*q);
+        if (starred[Root]) slope[Root] += w*(1-2*q)/std::sqrt(q*(1-q));
       }
       coef[g] = slope;
     }

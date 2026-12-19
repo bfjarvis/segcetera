@@ -113,7 +113,7 @@ for each variable type.
 
 ## Local scores, regional sums, and normalization
 
-We first give the regional formulas (`method = "variation_ratio"`). The section on [comparing three spatial formulations](#comparing-three-spatial-formulations) develops the default dispersion method and the divergence alternative from the same local distributions.
+We first give the regional formulas (`reference = "regional"` with unstarred measures). The section on [indices and reference populations](#indices-and-reference-populations) develops the default dispersion method and the divergence alternative from the same local distributions.
 
 For information, diversity, and root, let $v_{i,f}$ be local variation and
 $v_f$ the corresponding regional reference, for $f\in\{H,R,S\}$. Then
@@ -345,7 +345,7 @@ and normalizers defined above.
 
 For overlapping spatial neighborhoods, separate normalization by local
 population can change the population-weighted marginal distribution. segcetera
-offers three methods in this setting. Preservation
+offers two references and two index definitions in this setting. Preservation
 of the regional marginal guarantees agreement with the alternative
 expressions.[^marginal-identity]
 
@@ -406,111 +406,191 @@ those resolved groups, using the same allocation fractions for focal and
 local populations. Continuous scalar indices summarize the full rank
 distribution; pairwise indices compare the selected reporting groups.
 
-# Comparing three spatial formulations
+# Indices and reference populations
 
-How different is the composition of the average resident's neighborhood from the composition of the region? Consider a small group whose members live near the center of a city. They may appear in the neighborhoods of many more people than an equally large group living on the periphery.
+A resident near the center of a city may appear in many more neighborhoods than someone living on the periphery. How does this affect the segregation we measure as we increase the neighborhood radius?
 
-We compare three ways to summarize the same local environments. Each weights neighborhoods by their focal populations. Use `method = "all"` to compare them in one call. The default is `"dispersion"`.
+## One resident at the center, fifteen on two rings
+
+Consider 16 residents. One member of group A lives at the center. Five members of group B live at the vertices of a regular pentagon of radius 1, and ten more live at the vertices of a concentric regular decagon of radius 2. Let's rotate the decagon by 18 degrees so that each vertex of the pentagon sits between two vertices of the decagon when viewed from the center.
+
+```{r rings-data, message=FALSE}
+library(dplyr)
+library(ggplot2)
+
+radius <- 1.05
+inner <- 2 * pi * (0:4) / 5
+outer <- 2 * pi * (0:9) / 10 + pi / 10
+
+rings <- data.frame(
+  site = c("Center", rep("Pentagon", 5), rep("Decagon", 10)),
+  x = c(0, cos(inner), 2 * cos(outer)),
+  y = c(0, sin(inner), 2 * sin(outer)),
+  group = c("A", rep("B", 15))
+)
+```
+
+With a radius of 1.05, the resident at the center reaches all five residents on the pentagon. Each of those five reaches the center, but the nearest person on the decagon is about 1.094 units away. Each resident on the decagon has only themselves in their neighborhood. The shaded circles show one example of each neighborhood.
+
+```{r rings-neighborhoods, echo=FALSE, fig.width=9, fig.height=3.5, fig.alt="The center reaches all five pentagon vertices. A pentagon vertex reaches only the center and itself. A decagon vertex reaches only itself."}
+angle <- seq(0, 2 * pi, length.out = 201)
+circles <- rings |>
+  filter(!duplicated(site)) |>
+  reframe(
+    x_circle = x + radius * cos(angle),
+    y_circle = y + radius * sin(angle),
+    .by = site
+  ) |>
+  mutate(focal = factor(site, c("Center", "Pentagon", "Decagon")))
+
+ggplot(rings, aes(x, y)) +
+  geom_polygon(
+    data = circles, aes(x_circle, y_circle),
+    fill = "#E1F1EC", colour = "#008568"
+  ) +
+  geom_polygon(
+    data = filter(rings, site != "Center"), aes(group = site),
+    fill = NA, colour = "grey65", linetype = "dashed"
+  ) +
+  geom_point(aes(colour = group), size = 6, show.legend = FALSE) +
+  geom_text(aes(label = group), colour = "white", size = 3) +
+  scale_colour_manual(values = c(A = "#B74724", B = "#16588A")) +
+  facet_wrap(~focal, nrow = 1) +
+  coord_equal() +
+  theme_void() +
+  theme(strip.text = element_text(face = "bold", size = 12),
+        plot.background = element_rect(fill = "white", colour = NA))
+```
+
+The regional share of A is $P=1/16$, or 6.25%. At radius 1.05 the center resident sees one A resident among six, each of the five pentagon residents sees one among two, and each of the ten decagon residents sees none. Averaging over the 16 residents gives
+
+$$
+\mu=\frac{1}{16}\left(\frac{1}{6}+5\times\frac{1}{2}+10\times 0\right)=\frac{1}{6}.
+$$
+
+The single member of A accounts for 6.25% of the population and, on average, 16.67% of a resident's neighborhood. Five residents each count that person as half their neighborhood.
 
 ## Regional and experienced composition
 
-At a given bandwidth, define the experienced composition by
+More generally, let $\mu$ denote the vector of mean experienced shares. Its component for group $g$ is
 
 $$
 \mu_g=\sum_i\alpha_i p_{ig}.
 $$
 
-Choosing a resident at random and recording that person's group gives the regional distribution $\mathbf P$. Choosing a resident at random and recording the composition of that person's neighborhood gives, on average, $\boldsymbol\mu$. The regional distribution stays fixed as we vary the bandwidth. The experienced distribution can change.
+The weights $\alpha_i$ give each resident equal influence. For two groups, we can describe both compositions with just the share of A, writing $P$ for the regional share and $\mu$ for the mean experienced share.
 
-For example, consider 100 residents, one in group A and 99 in group B. Place the A resident at the center of a regular pentagon of radius 1, one B resident at each vertex, and the remaining 94 B residents together at a distant location. With a uniform kernel of radius 1.05, each vertex is within reach of the center but outside the reach of every other vertex. Each neighborhood includes its focal population.
+How does the average share of A in residents' neighborhoods vary with the radius? We'll calculate it for all residents and then separately for members of A and B. With a uniform kernel, neighborhoods change only when the radius reaches a new distance between residents. We'll choose one radius between each pair of successive distances. At 0.99 everyone is alone, and at 4.05 everyone reaches everyone else. We'll also keep radius zero as a check.
 
-| Focal location | Residents | Local share of A |
-|:--|--:|--:|
-| Center | 1 | $1/6$ |
-| Five vertices | 5 | $1/2$ at each vertex |
-| Distant location | 94 | $0$ |
+Each row of the distance matrix corresponds to one focal resident. Multiplying the neighborhood membership matrix by the indicator for group A counts the A residents in each neighborhood.
 
-The regional share of A is $P=0.01$. The average resident experiences a local share of $\mu=(1/6+5/2)/100=0.02667$ (rounded). The same A resident accounts for half of each vertex resident's neighborhood.
+```{r rings-distances}
+bands <- c(0, 0.99, 1.05, 1.14, 1.20, 1.43, 1.76, 1.95,
+           2.05, 2.29, 2.53, 2.84, 3.10, 3.52, 3.90, 4.05)
+distance <- as.matrix(dist(rings[c("x", "y")]))
+shares_at <- function(band) {
+  inside <- distance <= band
+  drop(inside %*% (rings$group == "A")) / rowSums(inside)
+}
 
-## 1. Variation ratio: comparing local and regional diversity
+p_by_band <- sapply(bands, shares_at)
+P <- mean(rings$group == "A")
+shares <- data.frame(
+  radius = bands,
+  Overall = colMeans(p_by_band),
+  A = colMeans(p_by_band[rings$group == "A", , drop = FALSE]),
+  B = colMeans(p_by_band[rings$group == "B", , drop = FALSE])
+)
+```
 
-How much of the region's diversity do residents encounter in their own
-neighborhoods? For each index family $f$, calculate the variation within
-each neighborhood, average over residents, and compare the result with
-variation in the entire region:
+Each column of `p_by_band` contains the 16 residents' local shares of A at one radius. The overall mean gives equal weight to each resident, so it follows the average for the 15 members of B quite closely. The points show the calculated means at the selected radii. Lines connect them to guide the eye. The dashed line marks A's regional share of 6.25%. The vertical scale differs for A because its sole member starts with a neighborhood share of 100%.
+
+```{r rings-mean-profile, echo=FALSE, fig.width=9, fig.height=3.5, fig.alt="Mean local share of A for everyone and for A and B residents separately. At radius one the A resident's share falls from 100% to one sixth while the B residents' mean rises from zero to one sixth."}
+shares |>
+  filter(radius > 0) |>
+  tidyr::pivot_longer(Overall:B, names_to = "resident", values_to = "share") |>
+  mutate(resident = factor(resident, c("Overall", "A", "B"),
+                           labels = c("Overall", "Group A", "Group B"))) |>
+  ggplot(aes(radius, share)) +
+  geom_line(colour = "#008568", linewidth = 0.8) +
+  geom_point(colour = "#008568", size = 2) +
+  geom_hline(yintercept = P, colour = "#B74724", linetype = "dashed") +
+  facet_wrap(~resident, nrow = 1, scales = "free_y") +
+  scale_x_continuous(breaks = 1:4) +
+  scale_y_continuous(limits = c(0, NA), labels = function(x) paste0(round(100 * x, 1), "%")) +
+  labs(x = "Radius", y = "Mean local share of A") +
+  theme_minimal() +
+  theme(aspect.ratio = 1, panel.grid.minor = element_blank(),
+        strip.text = element_text(face = "bold"))
+```
+
+At radius 1.20 the mean experienced share returns to 6.25%. Just below radius 2 it falls to 4.17%. At radius 2 all ten residents on the outer ring gain the center resident as a neighbor, and the mean rises to 13.93%. The regional share stays at 6.25% throughout.
+
+## Choosing an index and a reference population
+
+Two decisions determine how we summarize the local compositions. First, do we want to measure the reduction in diversity within neighborhoods, or the discrepancies between neighborhood compositions and a reference composition? Second, should the reference represent the region's population or the average neighborhood experienced by its residents?
+
+We'll write the reference in parentheses: $\mathbf r=\mathbf P$ for the regional population and $\mathbf r=\mu$ for the mean experienced composition. For each family $f\in\{H,R,S\}$, we'll write $J_f(\mathbf r)$ for the diversity-reduction index and $J_f^*(\mathbf r)$ for its divergence counterpart. The asterisk is our notation. Dissimilarity already measures an absolute discrepancy, so we use a single $D(\mathbf r)$.
+
+### Diversity reduction
+
+How much of the reference population's diversity do residents encounter in their neighborhoods? Average the variation within neighborhoods over residents and compare it with the variation in the reference population:
 
 $$
-J_{f,\rm ratio}
-=1-\frac{\sum_i\alpha_i V_f(\mathbf p_i)}{V_f(\mathbf P)}.
+J_f(\mathbf r)=1-\frac{\sum_i\alpha_i V_f(\mathbf p_i)}{V_f(\mathbf r)}.
 $$
 
-For information theory ($H$), use entropy $V_H=\mathcal E$; for relative
-diversity ($R$), use interaction $V_R=\mathcal I$; and for the root index
-($S$), use the geometric mean $V_S=G$. Dissimilarity ($D$) measures absolute
-differences in shares. Writing its formula for any reference composition
-$\mathbf r$ will be useful below:
-
-$$
-\Delta(\mathbf p_i,\mathbf r)=\sum_g |p_{ig}-r_g|,\qquad
-D(\mathbf r)=\frac{\sum_i\alpha_i\Delta(\mathbf p_i,\mathbf r)}
-{2\mathcal I(\mathbf r)},\qquad D_{\rm ratio}=D(\mathbf P).
-$$
+For information theory ($H$), use entropy $V_H=\mathcal E$; for relative diversity ($R$), use interaction $V_R=\mathcal I$; and for the root index ($S$), use the geometric mean $V_S=G$.
 
 The diversity ratios for $R$ and $H$ follow @reardon2002 (equations 10
 and 11). @reardon2004 extend these ratios to spatial neighborhoods
-(equations 7 and 9). Select `method = "variation_ratio"` for this regional calculation.
+(equations 7 and 9). Select `reference = "regional"` with unstarred measures for this regional calculation.
 
-For two groups, let $p_i$ denote the local share of A. In the pentagon
-example the average local value of $p_i(1-p_i)$ is
-$[(1/6)(5/6)+5(1/2)(1/2)]/100=0.01389$. The corresponding regional
-value is only $P(1-P)=0.0099$. Thus
+For two groups, let $p_i$ denote the local share of A. At radius 1.05 the average local value of $p_i(1-p_i)$ is $[(1/6)(5/6)+5(1/2)(1/2)]/16=25/288$. The corresponding regional value is $P(1-P)=15/256$. Thus
 
 $$
-R_{\rm ratio}=1-\frac{0.01389}{0.0099}\approx -0.403.
+R(P)=1-\frac{25/288}{15/256}=-\frac{13}{27}\approx -0.481.
 $$
 
-Residents encounter more diversity on average than the regional shares
-would suggest. @reardon2004 (pp. 131-132) call this *hyper-integration*.
-At the same time, the residents at the vertices and those at the distant
-location experience quite different neighborhoods. How much do those
-compositions differ from the region, or from one another?
+Why is $R$ negative? We can separate the effect of the mean share from the variation across neighborhoods:
 
-## 2. Divergence: departures from regional composition
+$$
+\sum_i\alpha_i p_i(1-p_i)=\mu(1-\mu)-\sum_i\alpha_i(p_i-\mu)^2.
+$$
 
-Select `method = "divergence"` to measure discrepancies from the regional shares.
+When $\mu=P$, average local diversity equals regional diversity minus the variance of the local shares. At radius 1.05, the shift from $1/16$ to $1/6$ brings the mean closer to an even split. The increase in $\mu(1-\mu)$ more than offsets the variance across neighborhoods. Average local diversity therefore exceeds regional diversity. @reardon2004 (pp. 131-132) call this *hyper-integration*. At the same time, residents on the two rings experience quite different neighborhoods. How much do those compositions differ from the region, or from one another?
 
-Table 2 of @reardon2002 gives a second expression for each of $H$ and $R$.
-For $H$, compare local and regional shares using the logarithm of their
-ratio. For $R$, square their differences. Applying these expressions
-directly to spatial neighborhoods gives
+### Divergence
+
+How far is each neighborhood's composition from the reference composition? For information theory, use a logarithmic discrepancy. For relative diversity, use squared differences in shares:
 
 $$
 \begin{aligned}
-H_{\rm div}
-&=\frac{\sum_i\alpha_i\sum_g p_{ig}\log(p_{ig}/P_g)}
-{\mathcal E(\mathbf P)},\\
-R_{\rm div}
-&=\frac{\sum_i\alpha_i\sum_g(p_{ig}-P_g)^2}
-{\mathcal I(\mathbf P)}.
+H^*(\mathbf r)
+&=\frac{\sum_i\alpha_i\sum_g p_{ig}\log(p_{ig}/r_g)}
+{\mathcal E(\mathbf r)},\\
+R^*(\mathbf r)
+&=\frac{\sum_i\alpha_i\sum_g(p_{ig}-r_g)^2}
+{\mathcal I(\mathbf r)}.
 \end{aligned}
 $$
 
-For disjoint units these are the same indices as the diversity ratios
-above. To see where the spatial versions can part company, write
+With the regional reference, these expressions appear in Table 2 of @reardon2002 as alternative ways to calculate $H$ and $R$ for mutually exclusive units. Applying them to overlapping neighborhoods can produce distinct indices even with only two groups.
+
+To see why, write
 $\sigma^2=\sum_i\alpha_i(p_i-\mu)^2$ for the variance of the local share
 of A across residents. Then
 
 $$
-R_{\rm div}
+R^*(P)
 =\frac{\sigma^2+(\mu-P)^2}{P(1-P)},\qquad
-R_{\rm div}-R_{\rm ratio}
+R^*(P)-R(P)
 =\frac{(1-2P)(\mu-P)}{P(1-P)}.
 $$
 
 The first expression counts both the variation among neighborhoods and
 the shift in their mean. The second shows why the formulas agree whenever
-$\mu=P$. In the pentagon, the shift from $0.01$ to $0.02667$ adds about
-$1.65$ to the variation-ratio index, giving $R_{\rm div}=1.247$.
+$\mu=P$. In our example, the shift from $1/16$ to $1/6$ adds $14/9$ to the variation-ratio index, giving $R^*(P)=29/27\approx 1.074$.
 
 ### Extending the same construction to the root index
 
@@ -542,66 +622,70 @@ the arithmetic and geometric means of the local-to-reference share ratios.
 Use the $K$ groups with positive reference shares and take zero local
 shares to contribute zero to the logarithmic sum by continuity.
 
-$$
-J_{f,\rm div}=\frac{\sum_i\alpha_i B_f(\mathbf p_i,\mathbf P)}
-{V_f(\mathbf P)},\qquad D_{\rm div}=D(\mathbf P).
-$$
-
-Dissimilarity already measures departures from regional composition,
-so its variation-ratio and divergence profiles coincide at every bandwidth.
-
-## 3. Dispersion: variation among residents' environments
-
-How much do local compositions vary across residents? To measure variation around the average resident's experience,
-use $\boldsymbol\mu$ as the reference for both the local discrepancies
-and their normalization:
+Averaging these discrepancies and normalizing by reference variation gives
 
 $$
-\begin{aligned}
-J_{f,\rm disp}
-&=\frac{\sum_i\alpha_i B_f(\mathbf p_i,\boldsymbol\mu)}
-{V_f(\boldsymbol\mu)}
-=1-\frac{\sum_i\alpha_i V_f(\mathbf p_i)}{V_f(\boldsymbol\mu)},\\
-D_{\rm disp}&=D(\boldsymbol\mu).
-\end{aligned}
+J_f^*(\mathbf r)=\frac{\sum_i\alpha_i B_f(\mathbf p_i,\mathbf r)}{V_f(\mathbf r)}.
 $$
 
-The two expressions for $H$, $R$ and $S$ agree because the weighted
-average of $\mathbf p_i-\boldsymbol\mu$ is zero. The tangent term
-therefore cancels. In the two-group example,
+### Dissimilarity
+
+For either reference, use the sum of absolute differences in shares:
 
 $$
-R_{\rm disp}=\frac{\sigma^2}{\mu(1-\mu)}=0.465.
+\Delta(\mathbf p_i,\mathbf r)=\sum_g |p_{ig}-r_g|,\qquad
+D(\mathbf r)=\frac{\sum_i\alpha_i\Delta(\mathbf p_i,\mathbf r)}
+{2\mathcal I(\mathbf r)}.
 $$
 
-This is the variance of the experienced shares as a proportion of the
-largest possible variance at their mean. If everyone experiences the same
-composition, all four experienced indices are zero whenever defined.
-Changing the bandwidth can change both the dispersion and the reference
-composition.
+## When are the indices equivalent?
 
-For disjoint units, counting each resident once gives
-$\boldsymbol\mu=\mathbf P$. All three formulations then yield the same
-regional indices. More generally, this equality of compositions suffices
-even when neighborhoods overlap. The local contributions to an index can
-still differ because the tangent term cancels only in the aggregate.
+Subtracting the diversity-reduction index from its divergence counterpart leaves just the average tangent term:
 
-## How close are divergence and dispersion?
+$$
+J_f^*(\mathbf r)-J_f(\mathbf r)
+=\frac{\nabla V_f(\mathbf r)^\top(\mu-\mathbf r)}{V_f(\mathbf r)}.
+$$
+
+**Using the mean experienced composition.** Setting $\mathbf r=\mu$ makes the numerator zero at every bandwidth. Whenever the indices are defined,
+
+$$
+H^*(\mu)=H(\mu),\qquad R^*(\mu)=R(\mu),\qquad S^*(\mu)=S(\mu).
+$$
+
+For the two rings at radius 1.05, both relative diversity indices measure the variance of the local shares as a proportion of the largest possible variance at their mean:
+
+$$
+R^*(\mu)=R(\mu)=\frac{\sigma^2}{\mu(1-\mu)}=0.375.
+$$
+
+**Using mutually exclusive units.** If the units partition the population and each resident experiences their own unit's composition, then $\sum_i T_i p_{ig}$ counts every member of group $g$ exactly once. Dividing by $T$ gives $\mu_g=P_g$. Now both references and both index definitions agree within each family:
+
+$$
+J_f(\mathbf P)=J_f^*(\mathbf P)=J_f(\mu)=J_f^*(\mu),
+\qquad D(\mathbf P)=D(\mu).
+$$
+
+**Overlapping neighborhoods.** The same equalities hold whenever the mean experienced composition matches the regional composition. At radius 1.20, the six residents at the center and on the pentagon each experience a share of $1/6$ and the ten on the decagon experience zero. The mean is $1/16$, so all four expressions for relative diversity give $1/9$ even though the neighborhoods overlap.
+
+Individual contributions can still differ: the tangent terms cancel when averaged over residents.
+
+## How much does the reference matter for divergence?
 
 For $H$, $R$ and $S$, the average discrepancy from regional composition separates into two parts:
 
 $$
 \sum_i\alpha_i B_f(\mathbf p_i,\mathbf P)
-=\sum_i\alpha_i B_f(\mathbf p_i,\boldsymbol\mu)
-+ B_f(\boldsymbol\mu,\mathbf P).
+=\sum_i\alpha_i B_f(\mathbf p_i,\mu)
++ B_f(\mu,\mathbf P).
 $$
 
-This follows by expanding the two tangent gaps and using $\sum_i\alpha_i(\mathbf p_i-\boldsymbol\mu)=0$. Dividing through by regional variation gives
+This follows by expanding the two tangent gaps and using $\sum_i\alpha_i(\mathbf p_i-\mu)=0$. Dividing through by regional variation gives
 
 $$
-J_{f,\rm div}-J_{f,\rm disp}
-=\frac{B_f(\boldsymbol\mu,\mathbf P)}{V_f(\mathbf P)}
-+J_{f,\rm disp}\frac{V_f(\boldsymbol\mu)-V_f(\mathbf P)}{V_f(\mathbf P)}.
+J_f^*(\mathbf P)-J_f^*(\mu)
+=\frac{B_f(\mu,\mathbf P)}{V_f(\mathbf P)}
++J_f^*(\mu)\frac{V_f(\mu)-V_f(\mathbf P)}{V_f(\mathbf P)}.
 $$
 
 The first term measures the discrepancy between the two reference populations. It is always nonnegative. The second measures the effect of changing the denominator and can have either sign. If the experienced population is more diverse by the chosen variation function, the two effects reinforce one another. If it is less diverse, they can offset one another or reverse the ordering of the indices.
@@ -609,35 +693,112 @@ The first term measures the discrepancy between the two reference populations. I
 For example, in the two-group case,
 
 $$
-R_{\rm div}-R_{\rm disp}
-=\frac{(\mu-P)^2+R_{\rm disp}(\mu-P)(1-\mu-P)}{P(1-P)}.
+R^*(P)-R^*(\mu)
+=\frac{(\mu-P)^2+R^*(\mu)(\mu-P)(1-\mu-P)}{P(1-P)}.
 $$
 
 Even a small shift can matter when a group is rare. The first term in the numerator is quadratic in the shift, but the second generally has a linear component. For dissimilarity the absolute value gives a different relationship. By the triangle inequality,
 
 $$
-|\Delta(\mathbf p_i,\mathbf P)-\Delta(\mathbf p_i,\boldsymbol\mu)|
+|\Delta(\mathbf p_i,\mathbf P)-\Delta(\mathbf p_i,\mu)|
 \leq \sum_g |P_g-\mu_g|.
 $$
 
 This bounds the change in each unnormalized discrepancy. The two versions of dissimilarity also divide by different reference diversities.
 
+## Reading the results from `seg()`
+
+Use `reference` to choose the comparison population and `measures` to select indices. For example, `reference = "regional", measures = c("H", "H*", "R*")` requests three indices in a single pass through the neighborhoods.
+
+| Reference | Measures | Profile label |
+|:--|:--|:--|
+| `"regional"` | $H(\mathbf P), R(\mathbf P), S(\mathbf P), D(\mathbf P)$ | Variation ratio |
+| `"regional"` | $H^*(\mathbf P), R^*(\mathbf P), S^*(\mathbf P), D(\mathbf P)$ | Divergence |
+| `"experienced"` (default) | $H(\mu), R(\mu), S(\mu), D(\mu)$ | Dispersion |
+
+With the experienced reference, each starred index equals its unstarred counterpart. The package returns one result per family under the unstarred name, with diversity-reduction contributions. Regional dissimilarity is calculated once and appears in both regional profiles below.
+
+```{r rings-shares, message=FALSE}
+rings_fit <- function(reference) seg(
+  rings,
+  variables = "group",
+  coords = c("x", "y"),
+  bands = bands,
+  kernel = "uniform",
+  reference = reference,
+  scope = "overall",
+  output = if (reference == "experienced") "full" else "indices"
+)
+rings_result <- rings_fit("experienced")
+rings_regional <- rings_fit("regional")
+```
+
 ## Bounds and interpretation
 
-Returning to the pentagon, at radius zero all three formulations give one for all four measures. At radius 1.05 they give:
+At radius zero, each location contains just one group. All four indices should equal one under every method. Let's check this and then follow each index as the radius increases.
 
-| Formulation | $D$ | $R$ | $H$ | $S$ |
-|:--|--:|--:|--:|--:|
-| Variation ratio | 1.791 | -0.403 | 0.301 | 0.711 |
-| Divergence | 1.791 | 1.247 | 1.668 | 1.536 |
-| Dispersion | 0.966 | 0.465 | 0.681 | 0.822 |
+```{r rings-estimates, echo=FALSE}
+profile_rows <- function(experienced, regional) {
+  ordinary <- as.data.frame(experienced, what = "indices")
+  regional <- as.data.frame(regional, what = "indices")
+  starred <- endsWith(regional$measure, "*")
+  bind_rows(
+    dispersion = ordinary,
+    variation_ratio = regional[!starred, ],
+    divergence = regional[starred | regional$measure == "dissimilarity", ],
+    .id = "method"
+  ) |>
+    mutate(index = recode(sub("[*]$", "", measure),
+                          dissimilarity = "D", diversity = "R",
+                          information = "H", square_root = "S"))
+}
 
-The regional variation ratios are bounded above by one and can be negative. Regional discrepancies are nonnegative and can exceed one. The example illustrates both effects with symmetric neighborhood inclusion.
+indices <- profile_rows(rings_result, rings_regional)
+
+indices |>
+  filter(band == 0) |>
+  summarize(all_equal_one = all(abs(value - 1) < 1e-12))
+```
+
+The gray band marks the conventional range from zero to one. The points correspond to the same radii as in the composition profiles. For dissimilarity, the variation ratio and divergence coincide.
+
+```{r rings-indices, echo=FALSE, fig.width=9, fig.height=9.5, fig.alt="Segregation profiles for four indices. Dispersion stays within the shaded range from zero to one. Near radius one, divergence exceeds one for all four indices, while variation-ratio H and R fall below zero."}
+indices |>
+  filter(band > 0) |>
+  mutate(
+    method = factor(method, c("dispersion", "divergence", "variation_ratio"),
+                    labels = c("Dispersion", "Divergence", "Variation ratio")),
+    index = factor(index, c("D", "R", "H", "S"))
+  ) |>
+  ggplot(aes(band, value, colour = method, linetype = method)) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = 0, ymax = 1,
+           fill = "grey90") +
+  geom_hline(yintercept = c(0, 1), colour = "grey65") +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 1.7) +
+  facet_wrap(
+    ~index,
+    ncol = 2,
+    labeller = as_labeller(c(
+      D = "Dissimilarity (D)", R = "Relative diversity (R)",
+      H = "Information theory (H)", S = "Square root (S)"
+    ))
+  ) +
+  scale_x_continuous(breaks = 1:4) +
+  scale_linetype_manual(values = c("solid", "longdash", "dotted")) +
+  scale_colour_manual(values = c("#008568", "#16588A", "#B74724")) +
+  labs(x = "Radius", y = "Segregation", colour = NULL, linetype = NULL) +
+  theme_minimal() +
+  theme(aspect.ratio = 1, legend.position = "bottom", legend.key.width = grid::unit(1.5, "cm"),
+        panel.grid.minor = element_blank(), strip.text = element_text(face = "bold"))
+```
+
+At radius 1.05, each of the five pentagon residents experiences a local share of one half, which maximizes binary diversity and entropy. Both $R$ and $H$ are negative under the variation-ratio method. The same local share is far from the regional share of $1/16$, and all four divergence indices exceed one.
 
 All four dispersion indices lie between zero and one whenever defined. For $H,R,S$, concavity and nonnegative variation give
 
 $$
-0\leq\sum_i\alpha_i V_f(\mathbf p_i)\leq V_f(\boldsymbol\mu).
+0\leq\sum_i\alpha_i V_f(\mathbf p_i)\leq V_f(\mu).
 $$
 
 For $D$, the inequality $|x-y|\leq x(1-y)+(1-x)y$ for $x,y\in[0,1]$ implies
@@ -647,6 +808,113 @@ $$
 $$
 
 Summing over groups gives the bound. Across bandwidths, a dispersion index compares neighborhoods with a benchmark that itself varies with scale. These bounds impose no requirement that segregation decrease with bandwidth.
+
+### Checking the two-ring example
+
+Let's check the shares returned by `seg()` at radius 1.05 against the three neighborhoods in the diagram.
+
+```{r rings-check}
+local_A <- as.data.frame(rings_result, what = "env", bands = radius) |>
+  filter(category == "A") |>
+  arrange(location)
+
+p <- c(1 / 6, rep(1 / 2, 5), rep(0, 10))
+isTRUE(all.equal(local_A$value, p, tolerance = 1e-12))
+```
+
+### Comparing the profiles
+
+Between **1.95 and 2.05**, all ten decagon residents come within reach of the center at once. Their local share of A jumps from zero to $1/6$. The shares across the three sets of neighborhoods become more similar, but their mean moves farther from $1/16$. For relative diversity, dispersion falls from 0.078 to 0.011 while divergence rises from 0.061 to 0.123. At **4.05**, everyone reaches everyone else and all four indices are zero under every method.
+
+For two groups we only need the local share of A, `p`, and the proportion of residents at each location, `weight`. The two functions inside `compare_indices()` take the same reference share `r`. We use the starred expression to check the package's dispersion result independently.
+
+```{r formulation-functions}
+log_term <- function(x, r) {
+  out <- numeric(length(x))
+  positive <- x > 0
+  out[positive] <- x[positive] * log(x[positive] / r)
+  out
+}
+
+entropy <- function(x) {
+  -log_term(x, 1) - log_term(1 - x, 1)
+}
+
+compare_indices <- function(p, weight, P) {
+  mu <- sum(weight * p)
+
+  dissimilarity <- function(r) {
+    sum(weight * abs(p - r)) / (2 * r * (1 - r))
+  }
+
+  reduction <- function(r) c(
+    D = dissimilarity(r),
+    R = 1 - sum(weight * p * (1 - p)) / (r * (1 - r)),
+    H = 1 - sum(weight * entropy(p)) / entropy(r),
+    S = 1 - sum(weight * sqrt(p * (1 - p))) / sqrt(r * (1 - r))
+  )
+
+  divergence <- function(r) {
+    c(
+      D = dissimilarity(r),
+      R = sum(weight * (p - r)^2) / (r * (1 - r)),
+      H = sum(weight * (log_term(p, r) + log_term(1 - p, 1 - r))) /
+        entropy(r),
+      S = sum(weight * (sqrt(p / r) - sqrt((1 - p) / (1 - r)))^2) / 2
+    )
+  }
+
+  data.frame(
+    index = c("D", "R", "H", "S"),
+    variation_ratio = reduction(P),
+    divergence = divergence(P),
+    dispersion = divergence(mu),
+    row.names = NULL
+  )
+}
+```
+
+### Checking the equivalences
+
+First calculate both versions at the mean experienced share for every radius. Then partition the same population into a unit of four containing the member of A and a unit of twelve containing only members of B. Finally, repeat the comparison for the overlapping neighborhoods at radius 1.20.
+
+```{r rings-equivalences}
+weight <- rep(1 / 16, 16)
+
+agree <- function(p, weight, P) {
+  scores <- compare_indices(p, weight, P)
+  with(scores, all(abs(variation_ratio - divergence) < 1e-12 &
+                   abs(divergence - dispersion) < 1e-12))
+}
+
+c(
+  experienced = all(apply(p_by_band, 2, function(p) {
+    agree(p, weight, mean(p))
+  })),
+  partition = agree(c(1 / 4, 0), c(4, 12) / 16, P),
+  overlap = agree(shares_at(1.20), weight, P)
+)
+```
+
+We can also check all four indices for each profile at every radius.
+
+```{r rings-band-check, echo=FALSE}
+manual_bands <- bind_rows(lapply(seq_along(rings_result$bands), function(b) {
+  compare_indices(p_by_band[, b], weight, P) |>
+    mutate(band = rings_result$bands[b])
+})) |>
+  tidyr::pivot_longer(
+    variation_ratio:dispersion,
+    names_to = "method",
+    values_to = "manual"
+  )
+
+all_bands <- indices |>
+  left_join(manual_bands, by = c("band", "index", "method"))
+
+nrow(all_bands) == 12 * length(rings_result$bands) &&
+  with(all_bands, isTRUE(all.equal(value, manual, tolerance = 1e-12)))
+```
 
 ## What changes under an exchange?
 
@@ -658,8 +926,8 @@ neighborhoods.
 
 For $H$, $R$ and $S$, the regional variation ratio falls whenever average local
 variation rises. A balancing exchange of the kind described by
-@reardon2004 (Type 2, p. 135) can therefore lower the original index
-while raising the other two. The divergence index compares the new
+@reardon2004 (Type 2, p. 135) can therefore lower the regional diversity-reduction index
+while raising both the regional divergence index and the experienced index. The divergence index compares the new
 shares with the regional shares; dispersion also responds
 to the change in its denominator.
 
@@ -716,15 +984,16 @@ Write $\mathcal L$ for summation over ordinal cutoffs, integration over interpol
 | Interval | $G_i(q)$ | $q$ | $\sum_i\alpha_i G_i(q)$ |
 | Exact | $F_i(z)$ | $F(z)$ | $\sum_i\alpha_i F_i(z)$ |
 
-Combine the numerators and denominators separately across thresholds before dividing:
+Let $r$ be either the regional CDF $r_0$ or the experienced CDF $\bar c$. Combine the numerators and denominators separately across thresholds before dividing:
 
 $$
 \begin{aligned}
-J_{f,\rm ratio}&=1-\frac{\mathcal L[\sum_i\alpha_i\phi_f(c_i)]}{\mathcal L[\phi_f(r_0)]},\\
-J_{f,\rm div}&=\frac{\mathcal L[\sum_i\alpha_i b_f(c_i,r_0)]}{\mathcal L[\phi_f(r_0)]},\\
-J_{f,\rm disp}&=\frac{\mathcal L[\sum_i\alpha_i b_f(c_i,\bar c)]}{\mathcal L[\phi_f(\bar c)]}.
+J_f(r)&=1-\frac{\mathcal L[\sum_i\alpha_i\phi_f(c_i)]}{\mathcal L[\phi_f(r)]},\\
+J_f^*(r)&=\frac{\mathcal L[\sum_i\alpha_i b_f(c_i,r)]}{\mathcal L[\phi_f(r)]}.
 \end{aligned}
 $$
+
+With $r=\bar c$ the tangent term cancels at each threshold, so the two indices agree after summation or integration as well.
 
 A threshold where all positively weighted local shares and the reference coincide at zero or one contributes zero to both sums. A zero total denominator leaves the index undefined.
 
@@ -735,25 +1004,24 @@ For example, the dispersion method's interval diversity denominator is $\int_0^1
 How much difference does the choice of formulation make in practice? Let's return to the 2006 Auckland data from the getting started vignette. We'll use the same local environments for all three calculations, varying the radius from 0 to 20 km in steps of 500 m.
 
 ```{r formulation-data, message=FALSE}
-library(dplyr)
-library(ggplot2)
-
 auck <- sf::st_read(
   system.file("extdata", "auck", "auck.shp", package = "segcetera"),
   quiet = TRUE
 ) |>
   mutate(Korean = KR06, Non_Korean = POP06 - KR06)
 
-auck_result <- seg(
+auck_fit <- function(reference) seg(
   auck,
   variables = c("Korean", "Non_Korean"),
-  method = "all",
+  reference = reference,
   bands = seq(0, 20000, by = 500),
   neighbors = "radius",
   kernel = "biweight",
   power = 3,
-  output = "full"
+  output = if (reference == "experienced") "full" else "indices"
 )
+auck_result <- auck_fit("experienced")
+auck_regional <- auck_fit("regional")
 ```
 
 With two groups, knowing the share of Korean residents gives us the share of all other residents by subtraction. We use `location` to match each local share to the original population of the focal area unit. This gives each resident the same weight, however many people live in their neighborhood.
@@ -772,53 +1040,7 @@ local_shares |>
   summarize(regional = P, experienced = sum(weight * p))
 ```
 
-The regional and experienced shares look quite similar. The consequences of these small differences depend on the measure. Let's calculate all four indices for one bandwidth at a time. Here `p` is the vector of local shares and `r` is a single reference share. We use the divergence expressions twice, first with the regional share and then with the experienced share.
-
-```{r formulation-functions}
-log_term <- function(x, r) {
-  out <- numeric(length(x))
-  positive <- x > 0
-  out[positive] <- x[positive] * log(x[positive] / r)
-  out
-}
-
-entropy <- function(x) {
-  -log_term(x, 1) - log_term(1 - x, 1)
-}
-
-compare_indices <- function(p, weight, P) {
-  mu <- sum(weight * p)
-
-  dissimilarity <- function(r) {
-    sum(weight * abs(p - r)) / (2 * r * (1 - r))
-  }
-
-  original <- c(
-    D = dissimilarity(P),
-    R = 1 - sum(weight * p * (1 - p)) / (P * (1 - P)),
-    H = 1 - sum(weight * entropy(p)) / entropy(P),
-    S = 1 - sum(weight * sqrt(p * (1 - p))) / sqrt(P * (1 - P))
-  )
-
-  divergence <- function(r) {
-    c(
-      D = dissimilarity(r),
-      R = sum(weight * (p - r)^2) / (r * (1 - r)),
-      H = sum(weight * (log_term(p, r) + log_term(1 - p, 1 - r))) /
-        entropy(r),
-      S = sum(weight * (sqrt(p / r) - sqrt((1 - p) / (1 - r)))^2) / 2
-    )
-  }
-
-  data.frame(
-    index = names(original),
-    variation_ratio = unname(original),
-    divergence = divergence(P),
-    dispersion = divergence(mu),
-    row.names = NULL
-  )
-}
-```
+The regional and experienced shares look quite similar. Let's use the same `compare_indices()` function as in the two-ring example to see how much these differences matter across bandwidths.
 
 ```{r formulation-results}
 profiles <- local_shares |>
@@ -827,20 +1049,22 @@ profiles <- local_shares |>
   ungroup()
 ```
 
-We can check all three methods against the indices returned by `seg()` at every bandwidth.
+We can check all three profiles against the indices returned by `seg()` at every bandwidth.
 
-```{r formulation-check}
-engine <- as.data.frame(auck_result, what = "indices") |>
-  mutate(index = recode(measure, dissimilarity = "D", diversity = "R",
-                        information = "H", square_root = "S"))
+```{r formulation-check, echo=FALSE}
+engine <- profile_rows(auck_result, auck_regional)
 
 check <- profiles |>
-  tidyr::pivot_longer(variation_ratio:dispersion, names_to = "method", values_to = "manual") |>
+  tidyr::pivot_longer(
+    variation_ratio:dispersion,
+    names_to = "method",
+    values_to = "manual"
+  ) |>
   left_join(engine, by = c("band", "index", "method"))
 isTRUE(all.equal(check$manual, check$value, tolerance = 1e-12))
 ```
 
-```{r formulation-curves, fig.width=8, fig.height=6}
+```{r formulation-curves, echo=FALSE, fig.width=8, fig.height=6}
 profiles |>
   tidyr::pivot_longer(
     variation_ratio:dispersion,
@@ -848,17 +1072,30 @@ profiles |>
     values_to = "value"
   ) |>
   mutate(
-    formulation = factor(formulation, c("variation_ratio", "divergence", "dispersion")),
+    formulation = factor(
+      formulation,
+      c("variation_ratio", "divergence", "dispersion")
+    ),
     index = factor(index, c("D", "R", "H", "S"))
   ) |>
-  ggplot(aes(x = band / 1000, y = value,
-             color = formulation, linetype = formulation)) +
+  ggplot(aes(
+    x = band / 1000,
+    y = value,
+    color = formulation,
+    linetype = formulation
+  )) +
   geom_hline(yintercept = 0, color = "grey65") +
   geom_line(linewidth = 0.9) +
-  facet_wrap(~index, scales = "free_y", labeller = as_labeller(c(
-    D = "Dissimilarity (D)", R = "Relative diversity (R)",
-    H = "Information theory (H)", S = "Square root (S)"
-  ))) +
+  facet_wrap(
+    ~index,
+    scales = "free_y",
+    labeller = as_labeller(c(
+      D = "Dissimilarity (D)",
+      R = "Relative diversity (R)",
+      H = "Information theory (H)",
+      S = "Square root (S)"
+    ))
+  ) +
   scale_color_manual(values = c("#B74724", "#16588A", "#008568")) +
   scale_linetype_manual(values = c("solid", "longdash", "dotted")) +
   labs(x = "Bandwidth (km)", y = "Segregation", color = NULL, linetype = NULL) +
@@ -868,7 +1105,7 @@ profiles |>
 
 At 8 km, relative diversity under the variation-ratio method is negative. By 20 km it exceeds the value we obtained using the area units alone. The local shares have actually become more similar. At 20 km, the average resident experiences a smaller Korean share than the regional share, and this difference accounts for most of the original index.
 
-```{r formulation-table}
+```{r formulation-table, echo=FALSE}
 profiles |>
   filter(band %in% c(0, 8000, 20000)) |>
   knitr::kable(digits = 5)
@@ -878,23 +1115,24 @@ The variation-ratio and divergence curves for dissimilarity coincide by definiti
 
 How much difference does the choice of reference make once we use discrepancies? The divergence and dispersion curves are so close here that it's easier to see the differences if we plot them directly. Positive values indicate more segregation using the experienced reference.
 
-```{r formulation-differences, fig.width=8, fig.height=4}
+```{r formulation-differences, echo=FALSE, fig.width=8, fig.height=4}
 profiles |>
   ggplot(aes(x = band / 1000, y = dispersion - divergence, color = index)) +
   geom_hline(yintercept = 0, color = "grey65") +
   geom_line(linewidth = 0.9) +
-  scale_color_manual(values = c(D = "#16588A", H = "#B74724",
-                                R = "#008568", S = "#814E91")) +
+  scale_color_manual(
+    values = c(D = "#16588A", H = "#B74724", R = "#008568", S = "#814E91")
+  ) +
   labs(x = "Bandwidth (km)", y = "Dispersion minus divergence", color = NULL) +
   theme_minimal() +
   theme(legend.position = "bottom")
 ```
 
-In Auckland, the largest absolute difference between the two alternatives is about 0.0038, for dissimilarity. For relative diversity the difference stays below 0.0003 throughout. The pentagon example shows how much further apart the two formulations can be when a small group is disproportionately represented in nearby residents' neighborhoods.
+In Auckland, the largest absolute difference between the two alternatives is about 0.0038, for dissimilarity. For relative diversity the difference stays below 0.0003 throughout. The two-ring example shows how much further apart the two formulations can be when a small group is disproportionately represented in nearby residents' neighborhoods.
 
 # Local variation and additive contributions
 
-For dispersion and variation ratios, use the method's own reference variation $v_f$ and dissimilarity reference. With a nonzero normalizer, define
+For unstarred indices, the package stores contributions based on diversity reduction. Use the method's own reference variation $v_f$ and dissimilarity reference. With a nonzero normalizer, define
 
 $$
 c_{i,f}=\alpha_i\left(1-\frac{v_{i,f}}{v_f}\right),\qquad
@@ -903,7 +1141,7 @@ $$
 
 For divergence, the stored score for H, R and S is the tangent gap. Its contribution is the focal weight times that gap divided by regional variation. For ordered data the gap and variation are summed or integrated separately before division.
 
-Then $\sum_i c_{i,f}=J_f$ and $\sum_i c_{i,D}=D$. Pairwise contributions
+The contributions sum to the selected index: $\sum_i c_{i,f}=J_f(\mathbf r)$ for diversity reduction or $J_f^*(\mathbf r)$ for divergence, and $\sum_i c_{i,D}=D$. Pairwise contributions
 use the pair-conditioned weights, scores, and references above. The numerical
 examples below calculate these contributions explicitly. In `seg()`,
 `keep_scores = TRUE` retains the local scores and
@@ -1239,7 +1477,7 @@ retained <- seg(
 head(as.data.frame(retained, what = "contributions"))
 ```
 
-For one method, each analysis stores requested arrays in `$scores` or `$contributions`, separated into `$overall` and `$pairwise`, then by measure and band. For multiple methods, these arrays and the indices are grouped under `$by_method`. Use `as.data.frame()` to compare results in a single table with a `method` column. The engine retains local scores and contributions only on request. Dispersion D needs temporary group shares if they are unavailable in the requested output.
+Each analysis stores requested arrays in `$scores` or `$contributions`, separated into `$overall` and `$pairwise`, then by measure and band. Starred measures carry an asterisk in both list keys (`h*`) and data frame labels (`information*`). The engine retains local scores and contributions only on request. Dispersion D needs temporary group shares if they are unavailable in the requested output.
 
 [^relative-diversity]: Reardon and Firebaugh's squared coefficient of variation
     index also has a binary variance-ratio interpretation. For multigroup

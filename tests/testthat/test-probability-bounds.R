@@ -66,7 +66,7 @@ test_that("the engine corrects roundoff but rejects invalid computed probabiliti
     summary = list(probs = .5))
   spec$measures <- c("exposure", "information", "diversity", "dissimilarity", "square_root")
   config <- segcetera:::.seg_compile(spec, d, rep(1, 2), counts = as.matrix(d))
-  config$settings <- list(method = "dispersion", scope = "both", output = "localenv",
+  config$settings <- list(reference = "experienced", scope = "both", output = "localenv",
     keep_scores = FALSE, keep_contributions = FALSE)
   run <- function(allocation) {
     input <- config

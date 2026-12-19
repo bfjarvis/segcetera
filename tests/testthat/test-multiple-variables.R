@@ -82,7 +82,7 @@ test_that("ordinal, grouped, and empirical calculators match independent referen
     g=seg_continuous(representation = "intervals", vars=colnames(counts),
       summary=list(probs=head(cumsum(colSums(counts))/sum(counts),-1))),
                     c=seg_continuous(vars=colnames(counts),scores=c(-5,0,1,100)))
-  result <- seg(d,coords=c("x","y"),variables=variables,bands=2.5,method="variation_ratio")
+  result <- seg(d,coords=c("x","y"),variables=variables,bands=2.5,reference="regional")
   for (v in names(variables)) {
     reference <- ordered_reference(counts,local,c(o="ordinal",g="grouped",c="continuous")[[v]])
     for (key in names(reference)) expect_equal(

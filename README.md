@@ -111,7 +111,7 @@ supplies the locations. Points use their coordinates. Raw polygons use interior
 representative points from `sf::st_point_on_surface()` by default. Set `polygon_points = "centroid"`
 to use polygon centroids. The same option is available in `seg_default_bands()`.
 
-The default `method = "dispersion"` measures variation around the population-weighted mean neighborhood composition. Use `"variation_ratio"` for the earlier regional calculation, `"divergence"` for discrepancies from the regional composition, or `"all"` to compare methods in one pass through the neighborhoods. Dissimilarity is available overall for categorical variables and pairwise for every variable type.
+The default `reference = "experienced"` compares neighborhoods with their population-weighted mean composition. Use `reference = "regional"` to compare them with the regional population. For example, `measures = c("H", "H*")` requests both information theory and its divergence counterpart. These coincide under the experienced reference, where only `H` is returned. Dissimilarity is available overall for categorical variables and pairwise for every variable type.
 
 ### Explore the results
 
