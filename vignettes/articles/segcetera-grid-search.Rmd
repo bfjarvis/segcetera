@@ -8,7 +8,10 @@ vignette: >
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4)
+knitr::opts_chunk$set(
+  message = FALSE, warning = FALSE,
+  collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4
+)
 ```
 
 Regular grids have the same relative distances around every focal location.

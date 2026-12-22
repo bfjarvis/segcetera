@@ -9,6 +9,7 @@ vignette: >
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(
+  message = FALSE, warning = FALSE,
   collapse = TRUE,
   comment = "#>",
   fig.width = 7,
@@ -25,7 +26,7 @@ This vignette provides an overview of key features of the segcetera package, sta
 
 Before we get going, let's load the packages used in this vignette:
 
-```{r packages, message=FALSE, warning=FALSE}
+```{r packages}
 library(segcetera)
 library(sf)
 library(dplyr)

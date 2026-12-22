@@ -10,9 +10,9 @@ code <- list.files("src", pattern = "^Makevars|\\.(cpp|h)$", full.names = TRUE)
 stopifnot(all(file.copy(code, file.path(site, "src"))),
           file.copy("inst/NOTICE.md", site))
 
-# pkgdown supplies its own logo and renders all articles under articles/.
+# pkgdown copies the logo to the site root and renders articles under articles/.
 home <- readLines("README.md", warn = FALSE)
-home <- home[!grepl('<img src="man/figures/logo.png"', home, fixed = TRUE)]
+home <- sub('src="man/figures/logo.png"', 'src="logo.png" class="intro-logo"', home, fixed = TRUE)
 home <- gsub("vignettes/(articles/)?(segcetera-[a-z-]+)\\.Rmd",
              "articles/\\2.html", home)
 home <- sub("inst/NOTICE.md", "NOTICE.html", home, fixed = TRUE)
