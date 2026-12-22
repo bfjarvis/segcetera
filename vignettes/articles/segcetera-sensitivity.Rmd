@@ -9,10 +9,10 @@ vignette: >
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(
+  message = FALSE, warning = FALSE,
   collapse = TRUE,
   comment = "#>",
-  out.width = "100%",
-  message = FALSE
+  out.width = "100%"
 )
 ```
 
@@ -111,7 +111,7 @@ Now, imagine 100 equally populated neighborhoods. Initially, A makes up 2% of ea
 
 We'll repeat the exercise for several population shares. Each panel starts with A represented in all 100 neighborhoods and ends with complete segregation. With 2% of the population, A fills two neighborhoods at that point. With 25%, it fills 25.
 
-```{r concentration, message=FALSE, warning=FALSE}
+```{r concentration}
 concentrate <- function(percent) {
   bind_rows(lapply(100:percent, function(k) {
     A <- c(rep(100 * percent / k, k), numeric(100 - k))

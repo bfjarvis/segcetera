@@ -12,7 +12,10 @@ vignette: >
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+knitr::opts_chunk$set(
+  message = FALSE, warning = FALSE,
+  collapse = TRUE, comment = "#>"
+)
 library(segcetera)
 ```
 
@@ -416,7 +419,7 @@ A resident near the center of a city may appear in many more neighborhoods than 
 
 Consider 16 residents. One member of group A lives at the center. Five members of group B live at the vertices of a regular pentagon of radius 1, and ten more live at the vertices of a concentric regular decagon of radius 2. Let's rotate the decagon by 18 degrees so that each vertex of the pentagon sits between two vertices of the decagon when viewed from the center.
 
-```{r rings-data, message=FALSE}
+```{r rings-data}
 library(dplyr)
 library(ggplot2)
 
@@ -720,7 +723,7 @@ Use `reference` to choose the comparison population and `measures` to select ind
 
 With the experienced reference, each starred index equals its unstarred counterpart. The package returns one result per family under the unstarred name, with diversity-reduction contributions. Regional dissimilarity is calculated once and appears in both regional profiles below.
 
-```{r rings-shares, message=FALSE}
+```{r rings-shares}
 rings_fit <- function(reference) seg(
   rings,
   variables = "group",
@@ -1005,7 +1008,7 @@ For example, the dispersion method's interval diversity denominator is $\int_0^1
 
 How much difference does the choice of formulation make in practice? Let's return to the 2006 Auckland data from the getting started vignette. We'll use the same local environments for all three calculations, varying the radius from 0 to 20 km in steps of 500 m.
 
-```{r formulation-data, message=FALSE}
+```{r formulation-data}
 auck <- sf::st_read(
   system.file("extdata", "auck", "auck.shp", package = "segcetera"),
   quiet = TRUE

@@ -1,0 +1,15 @@
+/* Keep the README logo beside the introduction instead of in the title. */
+.template-home .page-header:has(+ p > .intro-logo) {
+  min-height: 0;
+}
+
+.template-home .page-header:has(+ p > .intro-logo) > img.logo {
+  display: none;
+}
+
+.template-home .intro-logo {
+  float: right;
+  width: min(36%, 300px);
+  height: auto;
+  margin: 0 0 1rem 1.25rem;
+}

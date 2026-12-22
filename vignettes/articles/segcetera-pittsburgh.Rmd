@@ -9,6 +9,7 @@ vignette: >
 
 ```{r, include = FALSE}
 knitr::opts_chunk$set(
+  message = FALSE, warning = FALSE,
   collapse = TRUE, comment = "#>", fig.width = 8, fig.height = 6,
   eval = identical(Sys.getenv("SEG_RUN_EXTERNAL_VIGNETTES"), "true")
 )
@@ -24,7 +25,7 @@ Here we'll use Pittsburgh in 2000 as an example. In Figures 8 and 9, [Reardon et
 
 To follow along, install `tidycensus` and configure a [Census API key](https://api.census.gov/data/key_signup.html) as `CENSUS_API_KEY`. To run the downloads and analysis when knitting the article, set `Sys.setenv(SEG_RUN_EXTERNAL_VIGNETTES = "true")` first.
 
-```{r setup, message=FALSE}
+```{r setup}
 library(segcetera)
 library(sf)
 library(tidyverse)
@@ -35,7 +36,7 @@ library(tidycensus)
 
 We use the seven counties in the [2003 definition of the Pittsburgh metropolitan area](https://obamawhitehouse.archives.gov/sites/default/files/omb/assets/omb/bulletins/b03-04_attach.pdf#page=43): Allegheny, Armstrong, Beaver, Butler, Fayette, Washington and Westmoreland. We can get both the population counts and the geometries for the blocks in each county in a single call to `get_decennial()`.
 
-```{r read-blocks, message=FALSE}
+```{r read-blocks}
 counties <- c("003", "005", "007", "019", "051", "125", "129")
 
 get_blocks <- function(county) {
