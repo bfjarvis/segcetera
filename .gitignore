@@ -1,5 +1,5 @@
 *.Rproj
-*.code_workspace
+*.code-workspace
 .Rproj.user/
 .Rhistory
 .RData
@@ -19,3 +19,5 @@ air.toml
 /project/TEAM.local.md
 /project/benchmarks/results/
 /docs/
+
+/.quarto/
