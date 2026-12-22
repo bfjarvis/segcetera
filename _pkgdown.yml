@@ -20,6 +20,8 @@ navbar:
       menu:
       - text: Worked grid example
         href: articles/segcetera-grid-worked-example.html
+      - text: Sensitivity of segregation indices
+        href: articles/segcetera-sensitivity.html
       - text: Measure definitions
         href: articles/segcetera-measure-definitions.html
     applications:

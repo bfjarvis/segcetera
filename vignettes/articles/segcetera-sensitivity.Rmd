@@ -1,0 +1,427 @@
+---
+title: "How sensitive are segregation indices to differences in neighborhood composition?"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{How sensitive are segregation indices to differences in neighborhood composition?}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  out.width = "100%",
+  message = FALSE
+)
+```
+
+Measures of segregation are based on assessing the deviation of neighborhood compositions from the composition of a reference population. But different measures emphasize different aspects of these deviations. Some are sensitive to small deviations between observed and reference populations. Others give much more weight to large deviations. The indices also differ in how they respond to changes in the relative sizes of groups, even when each group's residential distribution stays fixed. The goal of this article is to illustrate some of these sensitivity issues.
+
+A simple example underscores the point: Suppose a group makes up 2% of a city's population and lives in just half its neighborhoods. In the neighborhoods where the group lives, it accounts for 4% of residents. Would you describe this city as highly segregated? By one measure, dissimilarity ($D$), segregation is 0.51. By another, relative diversity ($R$), it's 0.02. Both $D$ and $R$ indices fall between zero and one, with 0 indicating complete integration and 1 indicating complete segregation. But between 0 and 1---that is between complete integration and complete segregation---the indices respond quite differently to changes in neighborhood compositions. Here, we will use toy examples to explore how $D$ and $R$ respond to changes in residential distributions. And we'll compare these two indices with the information theory index ($H$) and the square-root index ($S$).
+
+```{r packages}
+library(segcetera)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+```
+
+## Many small differences or a few large ones?
+
+One consequence of the different emphasis that different indices give to differences in neihborhood composition is that two cities can have the same value of one index, but differ on another. Consider three cities with eight neighborhoods of 100 people each. In every city, half the residents belong to A and half to B. We'll enter the number of A residents in each neighborhood and calculate the four indices directly from the counts.
+
+```{r cities}
+cities <- list(
+  "City 1" = rep(c(40, 60), each = 4),
+  "City 2" = c(10, rep(50, 6), 90),
+  "City 3" = rep(c(30, 70), each = 4)
+)
+
+measure_city <- function(A, B = 100 - A) {
+  counts <- data.frame(A, B)
+  seg(
+    counts,
+    variables = c("A", "B"),
+    measures = c("D", "R", "H", "S"),
+    scope = "overall"
+  ) |>
+    as.data.frame(what = "indices")
+}
+
+results <- bind_rows(lapply(cities, measure_city), .id = "city")
+```
+
+```{r city-plot, echo=FALSE, fig.width=9, fig.height=3.7, fig.alt="Eight neighborhood shares per city. All differ by ten percentage points in City 1. Just two differ by forty points in City 2. All differ by twenty points in City 3."}
+scores <- results |>
+  select(city, measure, value) |>
+  pivot_wider(names_from = measure, values_from = value) |>
+  rename(D = dissimilarity, R = diversity, H = information, S = square_root)
+
+stopifnot(
+  isTRUE(all.equal(scores$D, c(.2, .2, .4))),
+  isTRUE(all.equal(scores$R, c(.04, .16, .16)))
+)
+
+bind_rows(
+  lapply(cities, function(A) data.frame(unit = seq_along(A), A)),
+  .id = "city"
+) |>
+  left_join(scores, by = "city") |>
+  mutate(
+    panel = sprintf(
+      "%s\nD = %.2f     R = %.2f\nH = %.2f     S = %.2f",
+      city,
+      D,
+      R,
+      H,
+      S
+    )
+  ) |>
+  ggplot(aes(unit, A)) +
+  geom_hline(yintercept = 50, colour = "grey45", linetype = "dashed") +
+  geom_segment(
+    aes(xend = unit, yend = 50),
+    colour = "#70A5C5",
+    linewidth = 1.2
+  ) +
+  geom_point(colour = "#16588A", size = 2.8) +
+  facet_wrap(~panel, nrow = 1) +
+  scale_x_continuous(breaks = 1:8) +
+  scale_y_continuous(limits = c(0, 100), labels = function(x) paste0(x, "%")) +
+  labs(x = "Neighborhood", y = "Share of A") +
+  theme_minimal() +
+  theme(
+    aspect.ratio = 1,
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_blank(),
+    strip.text = element_text(face = "bold")
+  )
+```
+
+**Cities 1 and 2 have the same dissimilarity.** Add up the lengths of the vertical lines. In City 1, eight neighborhoods differ from the citywide share by ten percentage points each. In City 2, two differ by forty points each. Either way, the average absolute difference is ten points.
+
+**Cities 2 and 3 have the same relative diversity.** For $R$, square the differences before averaging. A forty-point difference then counts as much as four twenty-point differences. Two such neighborhoods in City 2 contribute as much as all eight in City 3.
+
+The $H$ and $S$ values are not identical for any of these cities, but they seem to behave quite similarly to R. This suggests that D behaves quite differently from the other indices, and is especially sensitive to small differences, but insensitive to large differences, between individual neighborhood compositions and the overall composition.
+
+## Concentrating a group in fewer neighborhoods
+
+Now, imagine 100 equally populated neighborhoods. Initially, A makes up 2% of each neighborhood. Now concentrate A in successively fewer neighborhoods, distributing A evenly among those that remain occupied by A. Members of B move in the opposite direction so that each neighborhood keeps its original total population count.
+
+We'll repeat the exercise for several population shares. Each panel starts with A represented in all 100 neighborhoods and ends with complete segregation. With 2% of the population, A fills two neighborhoods at that point. With 25%, it fills 25.
+
+```{r concentration, message=FALSE, warning=FALSE}
+concentrate <- function(percent) {
+  bind_rows(lapply(100:percent, function(k) {
+    A <- c(rep(100 * percent / k, k), numeric(100 - k))
+    measure_city(A) |>
+      mutate(percent = percent, occupied = k)
+  }))
+}
+
+profiles <- bind_rows(lapply(c(2, 10, 25, 50), concentrate))
+```
+
+Here `k` counts the neighborhoods containing A. We allow fractional counts to keep A evenly distributed when the population doesn't divide exactly.
+
+```{r concentration-check, include=FALSE}
+# Analytical values for occupied share f and minority share p within occupied units.
+binary_entropy <- function(p) {
+  out <- numeric(length(p))
+  inside <- p > 0 & p < 1
+  q <- p[inside]
+  out[inside] <- -q * log(q) - (1 - q) * log1p(-q)
+  out
+}
+
+check <- profiles |>
+  select(percent, occupied, measure, value) |>
+  pivot_wider(names_from = measure, values_from = value) |>
+  mutate(
+    P = percent / 100,
+    f = occupied / 100,
+    p = percent / occupied,
+    D = (1 - f) / (1 - P)
+  )
+with(
+  check,
+  stopifnot(
+    nrow(check) == 317,
+    max(abs(dissimilarity - D)) < 1e-10,
+    max(abs(diversity - p * D)) < 1e-10,
+    max(abs(information - (1 - f * binary_entropy(p) / binary_entropy(P)))) <
+      1e-10,
+    max(abs(square_root - (1 - sqrt(1 - D)))) < 1e-10
+  )
+)
+```
+
+```{r concentration-profiles, echo=FALSE, fig.width=8, fig.height=8.5, fig.alt="Four panels show segregation as group A occupies fewer neighborhoods. D rises linearly. R rises slowly at first and then steeply, especially when A is 2% of the population. H and S also curve upward."}
+profiles |>
+     mutate(
+          index = recode(
+               measure,
+               dissimilarity = "D",
+               diversity = "R",
+               information = "H",
+               square_root = "S"
+          )
+     ) |>
+     ggplot(aes(100 - occupied, value, colour = index, linetype = index)) +
+     geom_line(linewidth = 0.9) +
+     facet_wrap(
+          ~percent,
+          ncol = 2,
+          scales = "free_x",
+          labeller = as_labeller(function(x) paste0("Group A: ", x, "%"))
+     ) +
+     scale_x_continuous(
+          breaks = function(x) unique(c(seq(0, x[2], 25), x[2])),
+          expand = expansion(mult = 0)
+     ) +
+     scale_y_continuous(breaks = (0:4) / 4) +
+     scale_colour_manual(
+          values = c(D = "#16588A", H = "#B74724", R = "#008568", S = "#814990")
+     ) +
+     scale_linetype_manual(
+          values = c(D = "solid", H = "longdash", R = "solid", S = "dotted")
+     ) +
+     labs(
+          x = "Number of neighborhoods with no residents from A",
+          y = "Segregation",
+          colour = NULL,
+          linetype = NULL
+     ) +
+     theme_minimal() +
+     theme(
+          aspect.ratio = 1,
+          panel.grid.minor = element_blank(),
+          panel.spacing.x = grid::unit(2, "lines"),
+          strip.text = element_text(face = "bold"),
+          legend.position = "bottom",
+          legend.key.width = grid::unit(1.4, "cm")
+     )
+```
+
+Read across the **2% panel**. With A in 50 neighborhoods, $D=0.510$, $S=0.300$, $H=0.143$ and $R=0.020$. Now consider the last move, from three neighborhoods to two. A's share in the two remaining neighborhoods rises from two thirds to 100%. This raises $D$ from 0.990 to 1 and $R$ from 0.656 to 1.
+
+The difference lies in how the indices weight departures from the reference. Holding $P$ fixed, doubling a neighborhood's absolute deviation doubles its contribution to $D$ and quadruples its contribution to the squared-deviation expression for $R$. In this example, $R$ is exactly $D$ multiplied by A's share in the neighborhoods where A lives.
+
+$H$ and $S$ also give increasing weight to changes near the extremes. Here $S=1-\sqrt{1-D}$, so the same increase in $D$ produces a larger increase in $S$ as segregation approaches one. All four indices detect small differences, but they respond at quite different rates.
+
+## What stays fixed when a group grows?
+
+Let's return to the city where A makes up 2% of the population and lives in half of the 100 neighborhoods. In the first 50 neighborhoods there are four members of A and 96 members of B. In the other 50 there are 100 members of B. Suppose A's share of the city population increases. What would it mean for the residential pattern to stay the same?
+
+### Keeping each group's residential distribution fixed
+
+The principle of **composition invariance** asks whether an index stays the same when we multiply the number of members of one group in every neighborhood by the same factor. Each neighborhood retains its share of the city's A residents and its share of the city's B residents.
+
+For example, multiply A's population by six. Each of the first 50 neighborhoods now has 24 members of A and 96 members of B, bringing its total population to 120. The other 50 neighborhoods still have 100 residents each. Each of the first 50 neighborhoods still accounts for 2% of all A residents.
+
+```{r multiply-group}
+A <- rep(c(4, 0), each = 50)
+B <- 100 - A
+measure_city(6 * A, B)
+```
+
+In this two-group case, $D$ and $S$ depend only on how each group is distributed across neighborhoods. Both stay fixed. $H$ and $R$ also depend on the relative sizes of the groups. As A grows sixfold, $H$ rises from 0.143 to 0.208 and $R$ from 0.020 to 0.102. These changes follow from the formulas themselves.
+
+### Keeping neighborhood sizes and relative representation fixed
+
+Now let's compare the panels in the preceding figure at the same point on the horizontal axis. Keep A in the first 50 neighborhoods and keep every neighborhood's population at 100. As A grows, its local share in the first 50 neighborhoods remains twice its citywide share. In the other 50 it remains zero.
+
+```{r half, echo=FALSE}
+profiles |>
+  filter(occupied == 50) |>
+  select(percent, measure, value) |>
+  pivot_wider(names_from = measure, values_from = value) |>
+  select(percent, dissimilarity, diversity, information, square_root) |>
+  mutate(percent = paste0(percent, "%")) |>
+  knitr::kable(
+    digits = 3,
+    col.names = c("Citywide share of A", "D", "R", "H", "S")
+  )
+```
+
+With A at 2% citywide, the local shares are 0% and 4%. With A at 25%, the local shares are 0% and 50%. The absolute differences grow even though A's relative representation stays fixed. To keep the neighborhood totals at 100, we replace members of B with members of A in the first 50 neighborhoods. As a result, a growing fraction of B lives in the other half of the city.
+
+### Comparing the two changes
+
+Let's increase A's citywide share from 2% to 50% in both cases. In the first case, we know how many members of B live in the city, so we can work out the total number of A residents required for each citywide share. In the second, we already know how many members of A to put in each neighborhood.
+
+```{r group-growth}
+grow_city <- function(percent) {
+  total_A <- sum(B) * percent / (100 - percent)
+  multiplier <- total_A / sum(A)
+
+  bind_rows(
+    "Group distributions fixed" = measure_city(multiplier * A, B),
+    "Neighborhood sizes fixed" = measure_city(rep(c(2 * percent, 0), each = 50)),
+    .id = "scenario"
+  ) |>
+    mutate(percent = percent)
+}
+
+growth <- bind_rows(lapply(2:50, grow_city))
+```
+
+```{r growth-profiles, echo=FALSE, fig.width=8, fig.height=4.6, fig.alt="When both groups retain their residential distributions, D and S stay constant while H and R rise. When neighborhood sizes stay fixed, all four indices rise to one."}
+fixed <- growth |>
+  filter(scenario == "Group distributions fixed") |>
+  pivot_wider(names_from = measure, values_from = value)
+stopifnot(
+  max(abs(fixed$dissimilarity - 50 / 98)) < 1e-10,
+  max(abs(fixed$square_root - (1 - sqrt(48 / 98)))) < 1e-10
+)
+
+growth |>
+  mutate(index = recode(measure, dissimilarity = "D", diversity = "R",
+                        information = "H", square_root = "S")) |>
+  ggplot(aes(percent, value, colour = index, linetype = index)) +
+  geom_line(linewidth = 0.9) +
+  facet_wrap(~scenario) +
+  scale_x_continuous(breaks = c(2, 10, 20, 30, 40, 50),
+                     labels = function(x) paste0(x, "%")) +
+  scale_y_continuous(breaks = (0:4) / 4) +
+  scale_colour_manual(values = c(D = "#16588A", H = "#B74724",
+                                 R = "#008568", S = "#814990")) +
+  scale_linetype_manual(values = c(D = "solid", H = "longdash",
+                                   R = "solid", S = "dotted")) +
+  labs(x = "Citywide share of A", y = "Segregation", colour = NULL, linetype = NULL) +
+  theme_minimal() +
+  theme(aspect.ratio = 1, panel.grid.minor = element_blank(),
+        strip.text = element_text(face = "bold"), legend.position = "bottom",
+        legend.key.width = grid::unit(1.4, "cm"))
+```
+
+Look at the right end of each panel. In both cities, A makes up half the population and lives in exactly half the neighborhoods. In the first city, 96 members of B still live in each neighborhood alongside A. In the second city, all members of B live in the other half of the city. Only the first comparison tests composition invariance. The second illustrates how much the distribution of B can change while A's relative representation stays the same.
+
+## Changing the neighborhood weights
+
+What happens when residents' neighborhoods overlap? Let's use the 2006 Auckland data from [Getting started](segcetera-auckland.html). Korean residents make up about 1.81% of the population. We'll use the same area units and radii throughout, changing how heavily nearby residents count.
+
+With a uniform kernel everyone within the radius counts equally. With a biweight kernel residents closer to the focal area unit's centroid count more heavily. We'll compare both kernels using the regional population and the average experienced composition as references.
+
+```{r auckland}
+auck <- sf::st_read(
+  system.file("extdata", "auck", "auck.shp", package = "segcetera"),
+  quiet = TRUE
+) |>
+  mutate(Korean = KR06, Non_Korean = POP06 - KR06)
+
+auckland <- function(kernel, reference) {
+  seg(
+    auck,
+    variables = c("Korean", "Non_Korean"),
+    bands = seq(0, 20000, by = 500),
+    kernel = kernel,
+    power = 3,
+    reference = reference,
+    measures = c("D", "R", "H", "S"),
+    scope = "overall",
+    output = "full"
+  )
+}
+
+uniform <- auckland("uniform", "experienced")
+biweight <- auckland("biweight", "experienced")
+```
+
+Changing the weights can shift the mean share experienced by residents as well as the variation around that mean. Let's look at both effects at 11 km. We weight each area unit by its original population so that each resident has equal influence on the average.
+
+```{r shares}
+local_korean <- function(result) {
+  as.data.frame(result, what = "env", bands = 11000) |>
+    filter(category == "Korean") |>
+    arrange(location) |>
+    pull(value)
+}
+
+u <- local_korean(uniform)
+b <- local_korean(biweight)
+w <- auck$POP06 / sum(auck$POP06)
+100 *
+  c(
+    uniform = sum(w * u),
+    biweight = sum(w * b),
+    mean_absolute_change = sum(w * abs(u - b))
+  )
+```
+
+The average experienced share rises from 1.74% to 1.82% when we switch from uniform to biweight. The average **absolute** change is about 0.35 percentage points. Increases in some neighborhoods and decreases in others partly cancel in the citywide average.
+
+We can hold the neighborhoods fixed and change the reference to the regional population. Here are the two versions of relative diversity across bandwidths.
+
+```{r regional}
+uniform_regional <- auckland("uniform", "regional")
+biweight_regional <- auckland("biweight", "regional")
+```
+
+```{r kernels, echo=FALSE, fig.width=8, fig.height=4.5, fig.alt="Uniform and biweight segregation profiles for relative diversity. The regional relative diversity curve changes direction with bandwidth. Both experienced relative diversity curves generally decline."}
+compare_kernels <- function(uniform, biweight) {
+  bind_rows(
+    Uniform = as.data.frame(uniform),
+    Biweight = as.data.frame(biweight),
+    .id = "kernel"
+  )
+}
+curves <- bind_rows(
+  Experienced = compare_kernels(uniform, biweight),
+  Regional = compare_kernels(uniform_regional, biweight_regional),
+  .id = "population"
+) |>
+  mutate(
+    index = recode(
+      measure,
+      dissimilarity = "D",
+      diversity = "R",
+      information = "H",
+      square_root = "S"
+    )
+  )
+
+curves |>
+  filter(index == "R") |>
+  ggplot(aes(band / 1000, value, colour = kernel, linetype = kernel)) +
+  geom_hline(yintercept = 0, colour = "grey65") +
+  geom_line(linewidth = 0.9) +
+  facet_wrap(
+    ~population,
+    labeller = as_labeller(function(x) paste(x, "reference"))
+  ) +
+  scale_colour_manual(values = c(Biweight = "#16588A", Uniform = "#B74724")) +
+  labs(
+    x = "Radius (km)",
+    y = "Relative diversity (R)",
+    colour = NULL,
+    linetype = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    aspect.ratio = 1,
+    legend.position = "bottom",
+    panel.grid.minor = element_blank()
+  )
+```
+
+At 11 km, the regional version of $R$ falls from 0.0455 to 0.0049 when we switch to the biweight kernel. Using the experienced reference, $R$ **rises** from 0.0069 to 0.0108. The regional calculation compares average local diversity with a fixed benchmark. For a small minority, even a modest shift in its mean representation can change that comparison substantially.
+
+Does the experienced reference generally make the choice of kernel less important? For each index, let's average the absolute difference between the two kernels over the 40 positive radii.
+
+```{r kernel-table, echo=FALSE}
+curves |>
+  filter(band > 0) |>
+  pivot_wider(names_from = kernel, values_from = value) |>
+  summarize(gap = mean(abs(Biweight - Uniform)), .by = c(index, population)) |>
+  pivot_wider(names_from = population, values_from = gap) |>
+  select(index, Regional, Experienced) |>
+  knitr::kable(digits = 4, col.names = c("Index", "Regional", "Experienced"))
+```
+
+Read across each row. For $R$, the gap falls by about four fifths. For $D$ it changes very little, and for $H$ and $S$ it increases. A change in the definition of a neighborhood can affect both the local shares and how we summarize them.
+
+## Which differences matter?
+
+If two cities have similar dissimilarity but different relative diversity, look at the distribution of local shares. Are modest departures from the citywide share widespread, or do a few neighborhoods account for most of the difference? When using spatial neighborhoods, compare the mean experienced share with the regional share as well. The [measure definitions](segcetera-measure-definitions.html#indices-and-reference-populations) explain how each comparison enters the indices.

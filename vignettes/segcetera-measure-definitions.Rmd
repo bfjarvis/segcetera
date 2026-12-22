@@ -208,6 +208,8 @@ Globally empty categories remain visible in category-share output and are
 excluded from the geometric mean. Comparisons involving a globally empty
 group are undefined.
 
+For mutually exclusive units, dissimilarity weights absolute differences from the regional share and relative diversity weights squared differences. The [sensitivity article](`r if (Sys.getenv("IN_PKGDOWN") == "true") "segcetera-sensitivity.html" else "https://benjaminfjarvis.com/segcetera/articles/segcetera-sensitivity.html"`) compares all four indices as neighborhood compositions, group sizes and spatial weights change.
+
 # Ordinal variables
 
 Ordinal measures use the $M-1$ cumulative cutoffs defined by the supplied
