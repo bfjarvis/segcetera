@@ -18,7 +18,7 @@ Importantly, segcetera is designed with speed and efficiency in mind. The goal h
 - Local population compositions and continuous-rank summaries, with tabular and spatial outputs for downstream uses.
 - Rasterization and pycnophylactic smoothing of polygon population data.
 - Neighborhoods defined by network hops or travel costs.
-- shared neighborhood searches for repeated observations of the same geography.
+- shared neighborhood searches for repeated observations of the same geography/system.
 
 Jump into an empirical analysis using the [Getting started](https://benjaminfjarvis.com/segcetera/articles/segcetera-auckland.html), peruse the [Function reference](https://benjaminfjarvis.com/segcetera/reference/index.html), or [Report an issue](https://github.com/bfjarvis/segcetera/issues)
 
@@ -80,16 +80,8 @@ I have since redeveloped the analytical framework, computational implementation,
 
 ## License
 
-segcetera is distributed under the [GNU General Public License, version 3 or
-later](https://cran.r-project.org/web/licenses/GPL-3), continuing the license of
-the original `seg` package. Third-party components retain their respective
-licenses and notices; see [third-party notices](inst/NOTICE.md) for details.
+segcetera is distributed under the [GNU General Public License, version 3 or later](https://cran.r-project.org/web/licenses/GPL-3), continuing the license of the original `seg` package. Third-party components retain their respective licenses and notices; see [third-party notices](inst/NOTICE.md) for details.
 
 ## AI assistance disclosure
 
-I used ChatGPT Codex, especially GPT-6 and GPT-6.1 Sol, extensively in developing
-this package. Its contributions spanned software design and implementation,
-refactoring, debugging, test development, documentation, vignette composition, and
-benchmarking. Tests and worked examples are provided to establish technical 
-validity, but ultimately it is incumbent upon users to assess the package's suitability 
-for their applications and independently check substantive results.
+I used ChatGPT Codex, especially GPT-6 and GPT-6.1 Sol, extensively in developing this package. Its contributions spanned software design and implementation, refactoring, debugging, test development, documentation, vignette composition, and benchmarking. Tests and worked examples are provided to establish technical validity, but ultimately it is incumbent upon users to assess the package's suitability for their applications and independently check substantive results.

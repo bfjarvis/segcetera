@@ -37,7 +37,7 @@ jobs:
             echo "::error::Census key safety check failed. Skipping publication."
             exit 1
           fi
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: docs
 
@@ -55,4 +55,4 @@ jobs:
     steps:
       - name: Publish to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

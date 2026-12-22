@@ -6,9 +6,13 @@
 ^\.vscode$
 ^AGENTS\.md$
 ^project$
+^tools/benchmark-.*\.R$
 ^figure$
 ^.*\.code-workspace$
+^\.quarto$
 ^vignettes/.*_files$
+^vignettes/.*_cache$
+^vignettes/.*\.html$
 ^vignettes/bruteseg\.R$
 ^vignettes/articles$
 ^_pkgdown\.yml$
